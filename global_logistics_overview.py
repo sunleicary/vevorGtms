@@ -123,6 +123,7 @@ def show_control_tower(d, cutoff, year):
 
 def show_global_map(summary):
     import pydeck as pdk
+    from pydeck.types import String
     st.subheader("全球海柜运输分布地图")
     europe=set("法国 捷克 波兰 意大利 西班牙 英国 德国 荷兰 比利时 奥地利 瑞士 葡萄牙 爱尔兰 丹麦 瑞典 挪威 芬兰 希腊 匈牙利 罗马尼亚 保加利亚 斯洛伐克 斯洛文尼亚 克罗地亚 爱沙尼亚 拉脱维亚 立陶宛 卢森堡 冰岛 马耳他 乌克兰 塞尔维亚 黑山 阿尔巴尼亚 北马其顿 波黑 摩尔多瓦 白俄罗斯 俄罗斯 塞浦路斯 欧洲".split())
     europe.update(["FRANCE","CZECHIA","CZECH REPUBLIC","POLAND","ITALY","SPAIN","UNITED KINGDOM","UK","GERMANY","NETHERLANDS","BELGIUM","AUSTRIA","SWITZERLAND","PORTUGAL","IRELAND","DENMARK","SWEDEN","NORWAY","FINLAND","GREECE","HUNGARY","ROMANIA","BULGARIA","SLOVAKIA","SLOVENIA","CROATIA","ESTONIA","LATVIA","LITHUANIA","LUXEMBOURG","ICELAND","MALTA","UKRAINE","SERBIA","MONTENEGRO","ALBANIA","NORTH MACEDONIA","BOSNIA AND HERZEGOVINA","MOLDOVA","BELARUS","RUSSIA","CYPRUS","EUROPE"])
@@ -139,12 +140,11 @@ def show_global_map(summary):
         label=f"{country}  {share:.2f}%\n总柜量 {n:,}\n已运达 {done:,}\n运输途中 {transit:,}\n计划待发 {waiting:,}"
         points.append(dict(country=country,position=list(coords[country]),origin=[121.5,31.2],label=label,count=n,radius=6,offset=offsets[country],anchor="end" if offsets[country][0]<0 else "start"))
     if points:
-        # Explicit glyph set avoids missing CJK characters in the default ASCII atlas.
-        glyphs=sorted(set("".join(p["label"].replace("\n","") for p in points)))
+        # Use literal strings for static TextLayer properties; pydeck treats bare string arrays as expressions.
         layers=[
             pdk.Layer("ArcLayer",[p for p in points if p["country"]!="中国"],get_source_position="origin",get_target_position="position",get_width=1,get_source_color=[230,150,50,100],get_target_color=[40,130,220,100]),
             pdk.Layer("ScatterplotLayer",points,get_position="position",get_radius="radius",radius_units="pixels",get_fill_color=[30,100,180,220],pickable=True),
-            pdk.Layer("TextLayer",points,get_position="position",get_text="label",get_size=14,size_units="pixels",get_color=[20,35,55,255],get_text_anchor="anchor",get_alignment_baseline="'center'",get_pixel_offset="offset",background=True,get_background_color=[255,255,255,245],background_padding=[8,6],font_settings={"sdf":False},character_set=glyphs,font_family="'Noto Sans CJK SC', 'Microsoft YaHei', 'PingFang SC', sans-serif",pickable=True)
+            pdk.Layer("TextLayer",points,get_position="position",get_text="label",get_size=14,size_units="pixels",get_color=[20,35,55,255],get_text_anchor="anchor",get_alignment_baseline=String("center"),get_pixel_offset="offset",background=True,get_background_color=[255,255,255,245],background_padding=[8,6],font_settings={"sdf":False},character_set=String("auto"),font_family=String("Arial, Microsoft YaHei, PingFang SC, sans-serif"),pickable=True)
         ]
         st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=25,longitude=10,zoom=1.15),map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",tooltip={"text":"{label}"}),height=650)
     st.caption("欧洲仅在地图合并；全球占比以同期全部国家总柜量为分母。连线仅为示意。")
