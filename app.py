@@ -11,7 +11,7 @@ from container_detail import show_container_detail
 from supplier_overview import show_supplier_overview
 from kpi_overview import show_kpi_overview
 from monthly_kpi import show_monthly_kpi
-from monthly_supplier_entry import show_monthly_supplier_entry, show_monthly_supplier_import
+from monthly_supplier_entry import show_monthly_supplier_entry
 from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
@@ -169,6 +169,7 @@ if module not in allowed_modules:
     st.stop()
 
 if page == "国际物流服务商KPI数据导入":
+    from kpi_import_page import show_monthly_supplier_import
     show_monthly_supplier_import(None, user, import_only=True)
     st.stop()
 
