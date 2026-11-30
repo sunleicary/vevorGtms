@@ -50,7 +50,19 @@ def show_global_logistics(df):
     for c,k in zip(st.columns(4),s.columns):
         c.metric(k,f"{int(s[k].sum()):,}")
     st.subheader("各国海柜运输状态")
-    st.bar_chart(s[["已到港或到仓","运输途中","待发运"]],horizontal=True)
+    import altair as alt
+    s = s.sort_values("计划总柜量", ascending=False, kind="stable")
+    states_order = ["已到港或到仓","运输途中","待发运"]
+    chart_data = s.reset_index().melt(id_vars=["国家","计划总柜量"], value_vars=states_order, var_name="运输状态", value_name="柜量")
+    chart_data["状态顺序"] = chart_data["运输状态"].map({v:i for i,v in enumerate(states_order)})
+    chart = alt.Chart(chart_data).mark_bar().encode(
+        y=alt.Y("国家:N", sort=s.index.tolist(), title=None),
+        x=alt.X("柜量:Q", stack="zero", title="海柜数量"),
+        color=alt.Color("运输状态:N", scale=alt.Scale(domain=states_order, range=["#15966b","#3989d8","#d69a29"]), legend=alt.Legend(title=None)),
+        order=alt.Order("状态顺序:Q", sort="ascending"),
+        tooltip=["国家:N","运输状态:N",alt.Tooltip("柜量:Q",format=",d"),alt.Tooltip("计划总柜量:Q",format=",d")]
+    ).properties(height=max(280, len(s)*32))
+    st.altair_chart(chart,use_container_width=True)
     s["全球占比%"] = (100*s["计划总柜量"]/s["计划总柜量"].sum()).round(2)
     st.dataframe(s,use_container_width=True)
     st.download_button("下载国家汇总 CSV",s.to_csv().encode("utf-8-sig"),"global_logistics_summary.csv","text/csv")
