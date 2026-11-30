@@ -80,7 +80,7 @@ with st.sidebar:
     # Business domains; labels are kept separate from legacy handlers.
     navigation = {
         "港后运营管理": [
-            "港后运营工作台", "港口与铁路到站动态监控中心", "港口与铁路到站动态监控中心-加拿大", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
+            "全球国际物流运营总览", "港后运营工作台", "港口与铁路到站动态监控中心", "港口与铁路到站动态监控中心-加拿大", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
             "港后供应商产能与计划管理", "港后供应商绩效KPI管理",
         ],
         "港后拖车行结算管理": [
@@ -312,6 +312,10 @@ if (~valid_orders).any() or duplicate_orders.any():
 df = df.loc[valid_orders].copy()
 df["排柜单号"] = order_keys.loc[df.index]
 df = df.drop_duplicates(subset=["排柜单号"], keep="last").copy()
+if page == "全球国际物流运营总览":
+    from global_logistics_overview import show_global_logistics
+    show_global_logistics(df)
+    st.stop()
 df["区域"] = df["目的仓物流区域"].fillna("").map(region)
 for col in ["ETA日期", "ATA日期", "LFD", "进口实际提箱时间", "实际送仓时间", "实际还柜日期"]:
     df[col + "_dt"] = pd.to_datetime(df[col], errors="coerce", format="mixed")
