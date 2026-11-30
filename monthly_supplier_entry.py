@@ -8,6 +8,9 @@ from kpi_summary import summarize
 import kpi_neon_queries as neon_kpi
 from datetime import datetime, timezone
 from io import BytesIO
+from auth import is_admin
+from contextlib import closing
+import hashlib
 import pandas as pd
 import streamlit as st
 
@@ -67,9 +70,9 @@ def parse_workbook(payload, month):
         headers = next(ws.iter_rows(min_row=header_row, max_row=header_row, values_only=True))
         columns = [str(v).strip() if v is not None and str(v).strip()
                    else f"未命名列_{i+1}" for i,v in enumerate(headers)]
-        if sheet != "台账" and "月份" not in columns:
+        if sheet != "台账" and not {"月份","排柜单号","港后拖车行","目的仓国家","目的仓物流区域"}.issubset(columns):
             book.close()
-            raise ValueError(f"{sheet} 缺少月份字段")
+            raise ValueError(f"{sheet} 缺少必要字段（月份、排柜单号、港后拖车行、目的仓国家、目的仓物流区域）")
         count = 0
         for source_row, values in enumerate(ws.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
             # Preserve global original rows, except blank order numbers in 送仓时效.
@@ -91,8 +94,8 @@ def parse_workbook(payload, month):
     book.close()
     return rows, counts
 
-def show_monthly_supplier_entry(df, user):
-    st.title("港后供应商 KPI 考核｜全球原始数据核对")
+def show_monthly_supplier_entry(df, user, import_only=False):
+    st.title("国际物流服务商 KPI 数据导入" if import_only else "港后供应商 KPI 考核｜全球原始数据核对")
     st.caption("仅展示五项供应商考核指标；如工作簿包含台账，导入时仍保留其原始数据。送仓时效排除排柜单号为空的记录。")
     try:
         with connect() as conn:
@@ -100,7 +103,10 @@ def show_monthly_supplier_entry(df, user):
     except Exception as exc:
         st.error(f"无法读取数据库：{exc}")
         return
-    if user.get("role") == "管理员":
+    if import_only and not is_admin(user):
+        st.error("仅系统管理员可导入。")
+        return
+    if is_admin(user):
         with st.expander("统一导入 KPI 文件", expanded=batches.empty):
             uploaded = st.file_uploader("上传完整 KPI 工作簿", type=["xlsx"], key="kpi_global_upload")
             choices = [f"{y}-{m:02d}" for y in range(2024, 2036) for m in range(1,13)]
@@ -109,7 +115,24 @@ def show_monthly_supplier_entry(df, user):
             month = st.selectbox("考核月份", choices,
                                  index=choices.index(default) if default in choices else 0,
                                  key="kpi_global_month")
-            if st.button("导入并保存全部原始记录", disabled=uploaded is None, type="primary"):
+            existing = month in batches["month"].tolist()
+            if existing:
+                st.warning("该月已有数据，重新导入将覆盖该月。")
+            confirmed = st.checkbox("确认覆盖该月原始记录", key="kpi_replace_confirm") if existing else True
+            if uploaded is not None and st.button("校验并预览", key="kpi_preview"):
+                try:
+                    with st.spinner("正在校验工作簿..."):
+                        preview_rows, preview_counts = parse_workbook(uploaded.getvalue(), month)
+                    st.session_state["kpi_preview_meta"] = (hashlib.sha256(uploaded.getvalue()).hexdigest(), month, preview_counts)
+                    del preview_rows
+                except Exception as exc:
+                    st.session_state.pop("kpi_preview_meta", None)
+                    st.error(f"校验失败：{exc}")
+            meta = st.session_state.get("kpi_preview_meta")
+            valid_preview = uploaded is not None and meta is not None and meta[:2] == (hashlib.sha256(uploaded.getvalue()).hexdigest(), month)
+            if valid_preview:
+                st.dataframe(pd.DataFrame([{"工作表":k,"可导入记录数":v} for k,v in meta[2].items()]),hide_index=True,use_container_width=True)
+            if st.button("导入并保存全部原始记录", disabled=not valid_preview or not confirmed, type="primary"):
                 try:
                     rows, counts = parse_workbook(uploaded.getvalue(), month)
                     timestamp = datetime.now(timezone.utc).isoformat()
@@ -149,6 +172,11 @@ def show_monthly_supplier_entry(df, user):
                 except Exception as exc:
                     st.error(f"导入失败，原有数据保持不变：{exc}")
             st.caption("再次导入相同考核月份将覆盖该月原始记录；不会修改 Excel 中的原始考核结果。")
+    if import_only:
+        st.subheader("已导入月份与来源记录")
+        st.dataframe(batches, hide_index=True, use_container_width=True)
+        st.caption("当前使用 SQLite；云端实例重启可能丢失本地数据库，请及时备份 supplier_kpi.db。")
+        return
     if batches.empty:
         st.info("尚无已导入的全球 KPI 文件。")
         return
