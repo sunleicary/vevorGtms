@@ -125,20 +125,20 @@ def show_global_map(summary):
     import pydeck as pdk
     from pydeck.types import String
     st.subheader("全球海柜运输分布地图")
-    europe=set("法国 捷克 波兰 意大利 西班牙 英国 德国 荷兰 比利时 奥地利 瑞士 葡萄牙 爱尔兰 丹麦 瑞典 挪威 芬兰 希腊 匈牙利 罗马尼亚 保加利亚 斯洛伐克 斯洛文尼亚 克罗地亚 爱沙尼亚 拉脱维亚 立陶宛 卢森堡 冰岛 马耳他 乌克兰 塞尔维亚 黑山 阿尔巴尼亚 北马其顿 波黑 摩尔多瓦 白俄罗斯 俄罗斯 塞浦路斯 欧洲".split())
-    europe.update(["FRANCE","CZECHIA","CZECH REPUBLIC","POLAND","ITALY","SPAIN","UNITED KINGDOM","UK","GERMANY","NETHERLANDS","BELGIUM","AUSTRIA","SWITZERLAND","PORTUGAL","IRELAND","DENMARK","SWEDEN","NORWAY","FINLAND","GREECE","HUNGARY","ROMANIA","BULGARIA","SLOVAKIA","SLOVENIA","CROATIA","ESTONIA","LATVIA","LITHUANIA","LUXEMBOURG","ICELAND","MALTA","UKRAINE","SERBIA","MONTENEGRO","ALBANIA","NORTH MACEDONIA","BOSNIA AND HERZEGOVINA","MOLDOVA","BELARUS","RUSSIA","CYPRUS","EUROPE"])
     cols=["计划总柜量","已到港或到仓","运输途中","待发运"]
     total=int(summary["计划总柜量"].sum())
-    grouped=summary[cols].groupby(summary.index.map(lambda c:"欧洲" if str(c).strip().upper() in europe else c)).sum()
-    coords={"美国":(-98,36),"加拿大":(-106,60),"欧洲":(15,50),"澳大利亚":(134,-25),"墨西哥":(-102,18),"中国":(104,35)}
-    offsets={"美国":[-15,0],"加拿大":[-15,-20],"墨西哥":[-15,35],"欧洲":[12,-15],"中国":[12,-15],"澳大利亚":[-15,10]}
+    grouped=summary[cols].copy()
+    coords={"美国":(-98,36),"加拿大":(-106,60),"捷克":(15.5,49.8),"法国":(2,46.5),"波兰":(19,52),"意大利":(12,42),"西班牙":(-4,40),"英国":(-2,54),"德国":(10,51),"荷兰":(5.3,52.1),"比利时":(4.7,50.8),"葡萄牙":(-8,39.5),"瑞士":(8,47),"奥地利":(14,47.5),"瑞典":(16,62),"挪威":(10,63),"芬兰":(26,64),"丹麦":(10,56),"爱尔兰":(-8,53),"希腊":(22,39),"澳大利亚":(134,-25),"墨西哥":(-102,18),"中国":(104,35)}
+    offsets={"美国":[-15,0],"加拿大":[-15,-20],"墨西哥":[-15,35],"法国":[-12,8],"英国":[-12,-18],"西班牙":[-12,24],"捷克":[12,10],"波兰":[12,-18],"意大利":[12,30],"中国":[12,-15],"澳大利亚":[-15,10]}
     points=[]
     for country,row in grouped.iterrows():
         if country not in coords: continue
         n,done,transit,waiting=(int(row[c]) for c in cols)
         share=100*n/max(1,total)
-        label=f"{country}  {share:.2f}%\n总柜量 {n:,}\n已运达 {done:,}\n运输途中 {transit:,}\n计划待发 {waiting:,}"
-        points.append(dict(country=country,position=list(coords[country]),origin=[121.5,31.2],label=label,count=n,radius=6,offset=offsets[country],anchor="end" if offsets[country][0]<0 else "start"))
+        label=f"{country} {share:.2f}%"
+        detail=f"{label}\n总柜量 {n:,}\n已运达 {done:,}\n运输途中 {transit:,}\n计划待发 {waiting:,}"
+        offset=offsets.get(country,[10,0])
+        points.append(dict(country=country,position=list(coords[country]),origin=[121.5,31.2],label=label,detail=detail,count=n,radius=6,offset=offset,anchor="end" if offset[0]<0 else "start"))
     if points:
         # Use literal strings for static TextLayer properties; pydeck treats bare string arrays as expressions.
         layers=[
@@ -146,8 +146,8 @@ def show_global_map(summary):
             pdk.Layer("ScatterplotLayer",points,get_position="position",get_radius="radius",radius_units="pixels",get_fill_color=[30,100,180,220],pickable=True),
             pdk.Layer("TextLayer",points,get_position="position",get_text="label",get_size=14,size_units="pixels",get_color=[20,35,55,255],get_text_anchor="anchor",get_alignment_baseline=String("center"),get_pixel_offset="offset",background=True,get_background_color=[255,255,255,245],background_padding=[8,6],font_settings={"sdf":False},character_set=String("auto"),font_family=String("Arial, Microsoft YaHei, PingFang SC, sans-serif"),pickable=True)
         ]
-        st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=25,longitude=10,zoom=1.15),map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",tooltip={"text":"{label}"}),height=650)
-    st.caption("欧洲仅在地图合并；全球占比以同期全部国家总柜量为分母。连线仅为示意。")
+        st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=25,longitude=10,zoom=1.15),map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",tooltip={"text":"{detail}"}),height=650)
+    st.caption("按国家独立显示全球占比；悬停查看完整柜量。欧洲标签密集时可放大地图。连线仅为示意。")
     # Always-visible accessible backup, independent of WebGL/font loading.
     cards=st.columns(3)
     for i,(country,row) in enumerate(grouped.sort_values("计划总柜量",ascending=False).iterrows()):
