@@ -148,13 +148,36 @@ def show_global_map(summary):
         ]
         st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=25,longitude=10,zoom=1.15),map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",tooltip={"text":"{detail}"}),height=650)
     st.caption("按国家独立显示全球占比；悬停查看完整柜量。欧洲标签密集时可放大地图。连线仅为示意。")
-    # Always-visible accessible backup, independent of WebGL/font loading.
-    cards=st.columns(3)
-    for i,(country,row) in enumerate(grouped.sort_values("计划总柜量",ascending=False).iterrows()):
-        with cards[i%3]:
-            n=int(row["计划总柜量"])
-            st.metric(f"{country} · {100*n/max(1,total):.2f}%",f"{n:,} 柜")
-            st.caption(f"已运达 {int(row['已到港或到仓']):,} ｜ 在途 {int(row['运输途中']):,} ｜ 待发 {int(row['待发运']):,}")
+    # One horizontal row, with accessible native scrolling on narrow screens.
+    from html import escape
+    cards=[]
+    for country,row in grouped.sort_values("计划总柜量",ascending=False).iterrows():
+        n=int(row["计划总柜量"])
+        done=int(row["已到港或到仓"])
+        transit=int(row["运输途中"])
+        waiting=int(row["待发运"])
+        share=100*n/max(1,total)
+        widths=[100*v/max(1,n) for v in (done,transit,waiting)]
+        cards.append(f"""<article class="gtms-country-card">
+          <div class="gtms-country-head"><strong>{escape(str(country))}</strong><span>{share:.2f}%</span></div>
+          <div class="gtms-country-total">{n:,}<small> 柜</small></div>
+          <div class="gtms-country-line"><span>已运达</span><b class="gtms-done">{done:,}</b></div>
+          <div class="gtms-country-line"><span>运输途中</span><b class="gtms-transit">{transit:,}</b></div>
+          <div class="gtms-country-line"><span>计划待发</span><b class="gtms-waiting">{waiting:,}</b></div>
+          <div class="gtms-country-progress" aria-label="运输状态占比"><i style="width:{widths[0]:.4f}%;background:#15966b"></i><i style="width:{widths[1]:.4f}%;background:#3989d8"></i><i style="width:{widths[2]:.4f}%;background:#d69a29"></i></div>
+        </article>""")
+    st.html("""<style>
+    .gtms-country-strip{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;padding:4px 2px 14px;scroll-snap-type:x proximity;scrollbar-width:thin}
+    .gtms-country-card{box-sizing:border-box;flex:1 0 174px;min-width:174px;padding:14px;border:1px solid rgba(128,128,128,.30);border-radius:12px;background:rgba(128,128,128,.045);scroll-snap-align:start;font-variant-numeric:tabular-nums}
+    .gtms-country-head,.gtms-country-line{display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+    .gtms-country-head{font-size:15px}.gtms-country-head span{font-size:12px;font-weight:650;color:#3989d8}
+    .gtms-country-total{font-size:27px;font-weight:700;letter-spacing:-.6px;margin:8px 0 10px;line-height:1.2}
+    .gtms-country-total small{font-size:12px;font-weight:400;opacity:.7}
+    .gtms-country-line{font-size:12px;line-height:1.9}.gtms-country-line span{opacity:.8}
+    .gtms-done{color:#15966b}.gtms-transit{color:#3989d8}.gtms-waiting{color:#d69a29}
+    .gtms-country-progress{display:flex;height:5px;border-radius:5px;overflow:hidden;background:rgba(128,128,128,.15);margin-top:10px}
+    .gtms-country-progress i{display:block;height:100%}
+    </style><section class="gtms-country-strip" tabindex="0" aria-label="各国家运营数据，横向滚动">"""+"".join(cards)+"</section>")
     unmapped=grouped.loc[~grouped.index.isin(coords)]
     if not unmapped.empty:
         st.warning("尚未配置地图坐标："+ "、".join(unmapped.index))
