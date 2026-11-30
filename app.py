@@ -90,7 +90,7 @@ with st.sidebar:
             "全球国家与业务区域管理", "全球港口与码头管理",
             "船司管理", "清关行管理", "海外仓主数据管理", "拖车行主数据管理",
         ],
-        "系统管理": ["角色管理", "用户管理", "系统数据备份", "业务数据导入管理", "数据库连接状态管理"],
+        "系统管理": ["角色管理", "用户管理", "系统数据备份", "业务数据导入管理", "国际物流服务商KPI数据导入", "数据库连接状态管理"],
     }
     allowed_modules = permitted_modules(user)
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
@@ -166,6 +166,10 @@ planned_modules = {
 }
 if module not in allowed_modules:
     st.error("当前账号无权访问此模块。")
+    st.stop()
+
+if page == "国际物流服务商KPI数据导入":
+    show_monthly_supplier_entry(None, user, import_only=True)
     st.stop()
 
 if page == "全球国家与业务区域管理":
