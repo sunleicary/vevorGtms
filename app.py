@@ -1,4 +1,5 @@
 import os
+from importlib import reload
 import sqlite3
 from db_backend import connect as db_connect, read_sql, is_neon
 import tempfile
@@ -6,7 +7,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
-from import_data import DB, load
+import import_data
 from container_detail import show_container_detail
 from supplier_overview import show_supplier_overview
 from kpi_overview import show_kpi_overview
@@ -24,14 +25,29 @@ from shipping_lines import show_shipping_lines
 from customs_brokers import show_customs_brokers
 from warehouses import show_warehouses
 from drayage_master import show_drayage_master
-from postport_do_assignment import show_do_assignment
+import postport_do_assignment
 from monthly_capacity import REGIONS as CAPACITY_REGIONS, execution as capacity_execution
 from monthly_capacity import show_monthly_capacity, show_workbench_capacity
 from contract_rates import show_contract_rates
 from logistics_ai import show_logistics_ai
 from arrival_workbench import default_arrival_eta_range, show_arrival_workbench
 CANADA_COUNTRIES = {"加拿大", "ca", "can", "canada"}
-from intelligent_operations import show_intelligent_lfd, show_ai_fee_review, show_supplier_pickup_performance
+import intelligent_operations
+
+# A Streamlit source update can rerun this entry point with old modules still loaded.
+for dependency, release_attribute in (
+    (postport_do_assignment, "read_assignments"),
+    (import_data, "replace_container_table"),
+    (intelligent_operations, "show_supplier_pickup_performance"),
+):
+    if not hasattr(dependency, release_attribute):
+        reload(dependency)
+
+DB, load = import_data.DB, import_data.load
+show_do_assignment = postport_do_assignment.show_do_assignment
+show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
+show_ai_fee_review = intelligent_operations.show_ai_fee_review
+show_supplier_pickup_performance = intelligent_operations.show_supplier_pickup_performance
 
 st.set_page_config(page_title="司顺国际物流港后运营工作台", page_icon="🚢", layout="wide")
 apply_theme()

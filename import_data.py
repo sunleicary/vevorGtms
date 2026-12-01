@@ -101,18 +101,23 @@ def load(path):
     else:
         # Replace only the imported source table. DO and capacity plans have their own lifecycle.
         try:
-            with closing(sqlite3.connect(DB, timeout=30)) as target, target:
-                target.execute("ATTACH DATABASE ? AS incoming", (temp_db,))
-                target.execute("BEGIN IMMEDIATE")
-                target.execute("DROP TABLE IF EXISTS main.containers")
-                target.execute("CREATE TABLE containers (id INTEGER PRIMARY KEY," + columns + ")")
-                target.execute("INSERT INTO containers SELECT * FROM incoming.containers")
-                target.execute('CREATE UNIQUE INDEX idx_order_no ON containers("排柜单号")')
-                target.execute('CREATE INDEX idx_container_no ON containers("箱号")')
-                target.execute('CREATE INDEX idx_region ON containers("目的仓物流区域")')
+            replace_container_table(temp_db, columns)
         finally:
             os.remove(temp_db)
     print("Imported global records:", count)
+
+
+def replace_container_table(temp_db, columns):
+    with closing(sqlite3.connect(DB, timeout=30)) as target, target:
+        target.execute("ATTACH DATABASE ? AS incoming", (temp_db,))
+        target.execute("BEGIN IMMEDIATE")
+        target.execute("DROP TABLE IF EXISTS main.containers")
+        target.execute("CREATE TABLE containers (id INTEGER PRIMARY KEY," + columns + ")")
+        target.execute("INSERT INTO containers SELECT * FROM incoming.containers")
+        target.execute('CREATE UNIQUE INDEX idx_order_no ON containers("排柜单号")')
+        target.execute('CREATE INDEX idx_container_no ON containers("箱号")')
+        target.execute('CREATE INDEX idx_region ON containers("目的仓物流区域")')
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
