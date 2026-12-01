@@ -26,8 +26,7 @@ from customs_brokers import show_customs_brokers
 from warehouses import show_warehouses
 from drayage_master import show_drayage_master
 import postport_do_assignment
-from monthly_capacity import REGIONS as CAPACITY_REGIONS, execution as capacity_execution
-from monthly_capacity import show_monthly_capacity, show_workbench_capacity
+import monthly_capacity
 from contract_rates import show_contract_rates
 from logistics_ai import show_logistics_ai
 from arrival_workbench import default_arrival_eta_range, show_arrival_workbench
@@ -36,6 +35,7 @@ import intelligent_operations
 
 # A Streamlit source update can rerun this entry point with old modules still loaded.
 for dependency, release_attribute in (
+    (monthly_capacity, "show_capacity_import"),
     (postport_do_assignment, "read_assignments"),
     (import_data, "replace_container_table"),
     (intelligent_operations, "show_supplier_pickup_performance"),
@@ -43,6 +43,10 @@ for dependency, release_attribute in (
     if not hasattr(dependency, release_attribute):
         reload(dependency)
 
+CAPACITY_REGIONS = monthly_capacity.REGIONS
+capacity_execution = monthly_capacity.execution
+show_monthly_capacity = monthly_capacity.show_monthly_capacity
+show_workbench_capacity = monthly_capacity.show_workbench_capacity
 DB, load = import_data.DB, import_data.load
 show_do_assignment = postport_do_assignment.show_do_assignment
 show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
