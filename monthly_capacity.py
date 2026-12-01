@@ -2,7 +2,10 @@
 from contextlib import closing
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 import json
+from zipfile import BadZipFile, ZipFile
+from xml.etree.ElementTree import ParseError
 
 from db_backend import connect
 
@@ -25,6 +28,87 @@ def whole_number(value, label, maximum=None, scale=1):
     except InvalidOperation:
         pass
     raise ValueError(f"{label}填写无效，请检查范围与小数位。")
+
+
+def parse_capacity_workbook(content, worksheet):
+    """Read the six-region matrix. The supplier detail is authoritative."""
+    from openpyxl import load_workbook
+
+    with ZipFile(BytesIO(content)) as archive:
+        if sum(info.file_size for info in archive.infolist()) > 32 * 1024 * 1024:
+            raise ValueError("Excel 解压后的文件过大。")
+    with closing(load_workbook(BytesIO(content), read_only=True)) as workbook:
+        sheet = workbook[worksheet]
+        rows = iter(sheet.iter_rows(min_row=1, max_row=503, min_col=1, max_col=13))
+        first, header = next(rows), next(rows)
+        if first[0].value not in ("服务商", "供应商"):
+            raise ValueError("A1 应为「服务商」或「供应商」。")
+        codes = [str(header[i].value or "").strip().upper() for i in range(1, 13, 2)]
+        if set(codes) != set(REGIONS):
+            raise ValueError("第 2 行应包含 NY、LA、ATL、HOU、CHI、SAV，每区两列：产能、占比。")
+        rules = {code: {} for code in codes}
+        totals, demands, seen = {}, None, set()
+        for row_number, row in enumerate(rows, start=3):
+            if not any(cell.value is not None for cell in row):
+                continue
+            if row_number == 503:
+                raise ValueError("工作表最多支持 500 行配置和汇总数据。")
+            name = row[0].value
+            if not isinstance(name, str) or not name.strip() or row[0].data_type == "f":
+                raise ValueError(f"A{row_number} 请填写服务商名称。")
+            name = name.strip()
+            if name == "中标CP合计产能":
+                if totals:
+                    raise ValueError("发现重复的合计行。")
+                totals = {code: (row[i].coordinate, row[i].value, row[i].data_type)
+                          for code, i in zip(codes, range(1, 13, 2))
+                          if row[i].value is not None}
+                continue
+            if name in ("司顺需求", "月需求", "区域需求"):
+                if demands is not None:
+                    raise ValueError("发现重复的月需求行。")
+                demands = {code: workbook_number(row[i]) for code, i in zip(codes, range(1, 13, 2))}
+                continue
+            if name.casefold() in seen:
+                raise ValueError(f"A{row_number} 服务商重复：{name}。")
+            seen.add(name.casefold())
+            for code, i in zip(codes, range(1, 13, 2)):
+                cap, share = workbook_number(row[i]), workbook_number(row[i + 1], percentage=True)
+                if cap is not None or share is not None:
+                    rules[code][name] = (cap, share)
+    if demands is None:
+        raise ValueError("缺少「司顺需求」行。")
+    errors, excess = plan_issues(demands, rules)
+    if errors:
+        raise ValueError("；".join(errors))
+    warnings = []
+    if totals:
+        with closing(load_workbook(BytesIO(content), read_only=True, data_only=True)) as cached:
+            for code, (cell, value, kind) in totals.items():
+                entered = cached[worksheet][cell].value if kind == "f" else value
+                calculated = sum(cap or 0 for cap, _ in rules[code].values())
+                if entered is None or str(entered) != str(calculated):
+                    if entered is not None and isinstance(entered, (int, float)) and entered == calculated:
+                        continue
+                    shown = str(entered) if entered is not None else "无缓存值"
+                    warnings.append(f"{code} 源表合计 {shown}，系统按明细汇总为 {calculated} 柜。")
+    return demands, rules, warnings, excess
+
+
+def workbook_number(cell, percentage=False):
+    value = cell.value
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if cell.data_type in ("f", "e", "b"):
+        raise ValueError(f"{cell.coordinate} 请填写数值。")
+    value = str(value).strip()
+    if not percentage:
+        return whole_number(value, cell.coordinate, maximum=1_000_000_000)
+    if value.endswith("%"):
+        value, scale = value[:-1].strip(), 100
+    else:
+        scale = 10000 if cell.data_type == "n" and "%" in cell.number_format else 100
+    return whole_number(value, cell.coordinate, maximum=10000, scale=scale)
 
 
 def allocation(demand, rules):
@@ -137,6 +221,49 @@ def execution_rows(code, month, demand, rules, actual):
     return result
 
 
+def show_capacity_import(db, month, expected, user):
+    import streamlit as st
+    from openpyxl import load_workbook
+
+    st.caption(f"导入月份：{month}。每区两列依次为承诺产能和分单占比。占比可填写 Excel 百分比或 25%。")
+    upload = st.file_uploader("上传六区月度矩阵（.xlsx）", type=["xlsx"], key=f"capacity_upload_{month}")
+    if upload is None:
+        return
+    if upload.size > 5 * 1024 * 1024:
+        st.error("Excel 文件须小于或等于 5 MB。")
+        return
+    content = upload.getvalue()
+    try:
+        with ZipFile(BytesIO(content)) as archive:
+            if sum(info.file_size for info in archive.infolist()) > 32 * 1024 * 1024:
+                raise ValueError("Excel 解压后的文件过大。")
+        with closing(load_workbook(BytesIO(content), read_only=True)) as workbook:
+            sheets = [sheet.title for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
+        if not sheets:
+            raise ValueError("文件中没有可见工作表。")
+        sheet = st.selectbox("导入工作表", sheets, key=f"capacity_sheet_{month}")
+        demands, rules, warnings, excess = parse_capacity_workbook(content, sheet)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    except (BadZipFile, OSError, KeyError, ParseError, SyntaxError, RuntimeError):
+        st.error("无法读取该 Excel 文件，请用 Excel 重新保存为 .xlsx。")
+        return
+    for warning in warnings + excess:
+        st.warning(warning)
+    show_summary(month, demands, rules, [], key_suffix="excel")
+    if expected:
+        st.caption(f"本月已有 v{expected}。导入会将此表的全部配置保存为新草稿，已启用版本继续用于执行对照。")
+    if st.button("确认导入为草稿", type="primary", key=f"capacity_import_{month}_{expected}"):
+        try:
+            save_plan(db, month, expected, False, demands, rules, "", user["username"])
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            st.session_state["capacity_saved"] = f"{month} Excel 已导入为草稿 v{expected + 1}。"
+            st.rerun()
+
+
 def show_monthly_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -154,9 +281,12 @@ def show_monthly_capacity(db, user, containers):
     edit, run, history = st.tabs(["月度配置", "分单执行", "版本记录"])
     actual = execution(db, containers)
     with edit:
+        can_edit = is_admin(user) or user.get("role") == "港后运营人员"
+        if can_edit:
+            with st.expander("Excel 导入"):
+                show_capacity_import(db, month, expected, user)
         if latest:
             st.caption(f"最新版本 v{expected} · {latest['status']} · {latest['updated_by']} · {latest['updated_at']}")
-        can_edit = is_admin(user) or user.get("role") == "港后运营人员"
         previous = (selected.replace(day=1) - pd.Timedelta(days=1)).strftime("%Y-%m")
         copy_previous = can_edit and st.checkbox("以此前一个月的计划为配置起点", key=key + "_copy")
         source = load_plan(db, previous) if copy_previous else latest
