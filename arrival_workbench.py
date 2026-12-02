@@ -107,9 +107,59 @@ def build_arrivals(frame, today, country="US"):
     return z
 
 
+def render_europe_map(summary):
+    """Interactive geographic basemap; counts are from the current ETA cohort."""
+    import math
+    import pydeck as pdk
+    from pydeck.types import String
+    points = []
+    for name, (lat, lon, _) in EU_NODES.items():
+        total = int(summary.loc[name, "总柜量"])
+        arrived = int(summary.loc[name, "已到港/站"])
+        rail = name.endswith("铁路站")
+        points.append({
+            "position": [lon, lat], "name": name,
+            "kind": "铁路站" if rail else "海运港口",
+            "total": total, "arrived": arrived, "pending": total-arrived,
+            "overdue": int(summary.loc[name, "逾期未记录到港"]),
+            "radius": min(25, 6 + math.sqrt(total)*1.2),
+            "color": ([38,119,184,230] if rail else [220,119,45,230]) if total else [145,155,165,150],
+            "label": f"{name} {total:,}",
+        })
+    active = [p for p in points if p["total"] > 0]
+    show_zero = st.checkbox("显示零柜量节点", value=False, key="eu_map_zero_nodes")
+    visible = points if show_zero or not active else active
+    layers = [
+        pdk.Layer("ScatterplotLayer", visible, get_position="position",
+                  get_radius="radius", radius_units="pixels", get_fill_color="color",
+                  stroked=True, get_line_color=[255,255,255,255], line_width_min_pixels=1,
+                  pickable=True),
+        pdk.Layer("TextLayer", visible, get_position="position", get_text="label",
+                  get_size=12, size_units="pixels", get_color=[25,40,55,255],
+                  get_pixel_offset=[0,-20], get_alignment_baseline=String("bottom"),
+                  get_text_anchor=String("middle"), character_set=String("auto"),
+                  font_family=String("Arial, Microsoft YaHei, PingFang SC, sans-serif"),
+                  background=True, get_background_color=[255,255,255,225],
+                  background_padding=[4,2], pickable=True),
+    ]
+    deck = pdk.Deck(layers=layers,
+        initial_view_state=pdk.ViewState(latitude=48.5, longitude=10, zoom=3.4),
+        map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+        tooltip={"text":"{name} · {kind}\n总柜量：{total}\n已到港/站：{arrived}\n未记录实际到港/站：{pending}\nETA已过待核实：{overdue}"})
+    st.pydeck_chart(deck, height=520, use_container_width=True)
+    st.caption("橙色：海运港口 · 蓝色：铁路站 · 灰色：零柜量节点。圆点大小随柜量变化；滚轮缩放、拖动地图、悬停查看明细。底图 © OpenStreetMap contributors © CARTO。")
+    unknown = int(summary.loc["其他/待核实", "总柜量"])
+    st.caption(f"未识别目的地：{unknown:,} 柜（无可靠坐标，不绘制在地图上，仍计入总量）。")
+    with st.expander("港口与铁路节点统计表"):
+        st.dataframe(summary.reset_index(),hide_index=True,use_container_width=True)
+
+
 def render_schematic(summary, country="US"):
     """Static geographic image background and live overlay cards; no map service."""
-    if country in ("AU", "MX", "EU"):
+    if country == "EU":
+        render_europe_map(summary)
+        return
+    if country in ("AU", "MX"):
         st.dataframe(summary[["总柜量","已到港/站","未记录实际到港/站"]].reset_index(),hide_index=True,use_container_width=True)
         st.caption("按目的地识别港/站；未匹配或多重匹配归入其他/待核实。")
         return
