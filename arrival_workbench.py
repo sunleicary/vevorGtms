@@ -21,15 +21,36 @@ CANADA_NODES = {
     "卡尔加里铁路站": (51.04,-114.07,r"卡尔加里|calgary|\bCACAL\b"),
 }
 CANADA_COUNTRIES = {"加拿大","ca","can","canada"}
+AU_NODES = {
+    "悉尼港": (-33.96,151.21,r"悉尼|雪梨|sydney|botany|\bAUSYD\b|\bAUBTB\b"),
+    "墨尔本港": (-37.83,144.91,r"墨尔本|melbourne|\bAUMEL\b"),
+    "布里斯班港": (-27.38,153.17,r"布里斯班|brisbane|\bAUBNE\b"),
+    "弗里曼特尔港": (-32.05,115.74,r"弗里曼特尔|fremantle|\bAUFRE\b"),
+    "阿德莱德港": (-34.78,138.48,r"阿德莱德|adelaide|\bAUADL\b"),
+    "达尔文港": (-12.48,130.88,r"达尔文|darwin|\bAUDRW\b"),
+}
+MX_NODES = {
+    "曼萨尼约港": (19.06,-104.30,r"曼萨尼约|曼萨尼尤|manzanillo|\bMXZLO\b"),
+    "拉萨罗卡德纳斯港": (17.94,-102.18,r"拉萨罗|l[aá]zaro[ _-]*c[aá]rdenas|\bMXLZC\b"),
+    "韦拉克鲁斯港": (19.21,-96.14,r"韦拉克鲁斯|维拉克鲁斯|veracruz|\bMXVER\b"),
+    "阿尔塔米拉港": (22.48,-97.87,r"阿尔塔米拉|altamira|\bMXATM\b"),
+    "恩塞纳达港": (31.85,-116.63,r"恩塞纳达|ensenada|\bMXESE\b"),
+    "墨西哥城铁路站": (19.43,-99.13,r"墨西哥城|mexico[ _-]*city|ciudad[ _-]*de[ _-]*m[eé]xico|\bMXMEX\b"),
+    "蒙特雷铁路站": (25.69,-100.32,r"蒙特雷|monterrey|\bMXMTY\b"),
+}
+COUNTRY_NODES = {"US":NODES,"CA":CANADA_NODES,"AU":AU_NODES,"MX":MX_NODES}
+COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥"}
+COUNTRY_ALIASES = {"US":{"美国","us","usa","america","united states","united states of america"},"CA":CANADA_COUNTRIES,"AU":{"澳洲","澳大利亚","au","aus","australia"},"MX":{"墨西哥","mx","mex","mexico","méxico"}}
+
 
 def build_arrivals(frame, today, country="US"):
-    nodes = CANADA_NODES if country == "CA" else NODES
+    nodes = COUNTRY_NODES[country]
     z=frame.copy()
     def txt(col):
         return z.get(col,pd.Series("",index=z.index)).fillna("").astype(str).str.strip()
     def dt(col):
         return pd.to_datetime(txt(col),errors="coerce",format="mixed").dt.normalize()
-    z=z.loc[txt("目的仓国家").str.casefold().isin(CANADA_COUNTRIES if country == "CA" else ["美国","us","usa","america","united states","united states of america"])].copy()
+    z=z.loc[txt("目的仓国家").str.casefold().isin(COUNTRY_ALIASES[country])].copy()
     calc=dt("ETA（计算）").fillna(dt("ETA(计算)"))
     z["统计日期"]=dt("ETA日期").fillna(dt("目的港预计卸柜时间")).fillna(calc)
     z["日期来源"]="ETA日期"
@@ -61,6 +82,10 @@ def build_arrivals(frame, today, country="US"):
 
 def render_schematic(summary, country="US"):
     """Static geographic image background and live overlay cards; no map service."""
+    if country in ("AU", "MX"):
+        st.dataframe(summary[["总柜量","已到港/站","未记录实际到港/站"]].reset_index(),hide_index=True,use_container_width=True)
+        st.caption("按目的地识别港/站；未匹配或多重匹配归入其他/待核实。")
+        return
     import html
     outline = "M38,24 L370,24 L380,28 L412,34 L451,32 L494,49 L508,62 L526,89 L515,107 L565,98 L568,89 L590,89 L614,72 L654,72 L681,43 L699,47 L699,64 L708,74 L671,88 L662,104 L672,112 L625,123 L613,145 L606,139 L600,165 L603,185 L596,194 L563,210 L536,235 L536,252 L551,289 L547,310 L538,310 L518,277 L520,269 L508,253 L491,256 L475,247 L437,250 L439,262 L421,262 L393,255 L376,258 L346,278 L343,292 L346,302 L324,296 L300,259 L282,255 L275,264 L265,261 L252,244 L234,231 L213,231 L213,236 L180,236 L135,219 L107,222 L90,204 L65,197 L19,128 L21,108 L18,99 L25,66 L16,34 L35,36 L41,47 L44,44 Z"
     positions = {
@@ -82,7 +107,7 @@ def render_schematic(summary, country="US"):
             "蒙特利尔港": ("55%", "13%", False),
             "哈利法克斯港": ("78%", "46%", False),
         }
-    country_label = "加拿大" if country == "CA" else "美国"
+    country_label = COUNTRY_LABELS[country]
     cards=[]
     for name,(left,top,rail) in positions.items():
         total=int(summary.loc[name,"总柜量"])
@@ -179,8 +204,8 @@ def vessel_port_groups(vessels, country="US"):
         ("萨凡纳港",NODES["萨凡纳港"][2]),
         ("休斯顿港",NODES["休斯顿港"][2]),
     ]
-    if country == "CA":
-        port_groups = [(name, values[2]) for name, values in CANADA_NODES.items() if name.endswith("港")]
+    if country != "US":
+        port_groups = [(name, values[2]) for name, values in COUNTRY_NODES[country].items() if name.endswith("港")]
     port_names=vessels["卸货港"].fillna("").astype(str)
     assigned=pd.Series(False,index=vessels.index)
     groups=[]
@@ -210,8 +235,8 @@ def default_arrival_eta_range(today):
 
 
 def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"):
-    nodes = CANADA_NODES if country == "CA" else NODES
-    country_label = "加拿大" if country == "CA" else "美国"
+    nodes = COUNTRY_NODES[country]
+    country_label = COUNTRY_LABELS[country]
     today=pd.Timestamp(date.today())
     all_rows=build_arrivals(frame,today,country)
     st.markdown("""<style>
@@ -224,7 +249,7 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
 [data-testid="stMain"]:has(.arrival-page-title) [data-testid="stVerticalBlock"] {gap:.5rem!important}
 [data-testid="stMain"]:has(.arrival-page-title) [data-testid="stTabs"] button {padding:6px 12px!important}
 [data-testid="stMain"]:has(.arrival-page-title) [data-testid="stCaptionContainer"] p {opacity:.85}
-</style><div class="arrival-page-title">港口与铁路到站动态监控中心</div>""",unsafe_allow_html=True)
+</style><div class="arrival-page-title">港口与铁路到站动态监控中心</div>""".replace("监控中心</div>", "监控中心-"+country_label+"</div>"),unsafe_allow_html=True)
     if eta_enabled:
         if eta_range is None:
             eta_range = default_arrival_eta_range(today)
@@ -292,8 +317,8 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
         "🚆 芝加哥 CHI": "芝加哥铁路站",
         "🏭 亚特兰大 ATL": "亚特兰大铁路站",
     }
-    if country == "CA":
-        region_options = {"🇨🇦 加拿大总览": None, **{name: name for name in nodes}}
+    if country != "US":
+        region_options = {country_label+"总览": None, **{name: name for name in nodes}, "其他/待核实":"其他/待核实"}
     st.markdown("""
 <style>
 .st-key-arrival_analysis_region [role="radiogroup"] {
@@ -315,7 +340,7 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
 """, unsafe_allow_html=True)
     region = st.radio(
         "分析区域", list(region_options), horizontal=True,
-        label_visibility="collapsed", key="arrival_analysis_region" if country == "US" else "arrival_analysis_region_ca",
+        label_visibility="collapsed", key="arrival_analysis_region" if country == "US" else "arrival_analysis_region_"+country.lower(),
     )
     node = region_options[region]
     carrier_rows = z
@@ -323,7 +348,7 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
         carrier_rows = z.loc[z["最终港/站"].eq(node)]
         vessels, missing_identity = build_vessel_alerts(carrier_rows, today)
         vessel_risk = vessels[vessels["船舶状态"].isin(["延误到港", "逾期未确认到港"])]
-        groups = vessel_port_groups(vessels)
+        groups = vessel_port_groups(vessels,country)
         confirmed = vessels["实际到港ATA"].notna() & vessels["船舶状态"].ne("数据待核实")
         pending = vessels["船舶状态"].isin(["计划到港", "逾期未确认到港"])
     tab_plan, tab_vessel, tab_actual, tab_risk, tab_carrier = st.tabs(
@@ -428,6 +453,18 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
         with st.expander("全部船舶到港状态（含数据待核实）"):
             st.dataframe(vessels,hide_index=True,use_container_width=True)
         st.download_button("下载异常航次 CSV",vessel_risk.to_csv(index=False).encode("utf-8-sig"),"vessel_alerts.csv","text/csv")
+    with st.expander("货柜查询与明细"):
+        query = st.text_input("搜索柜号或排柜单号",key="arrival_container_query_"+country).strip()
+        detail = carrier_rows.copy()
+        if query:
+            match = pd.Series(False,index=detail.index)
+            for col in ("排柜单号","柜号","海柜号","集装箱号"):
+                if col in detail:
+                    match |= detail[col].fillna("").astype(str).str.contains(query,case=False,regex=False)
+            detail = detail.loc[match]
+        cols = [c for c in ("排柜单号","柜号","海柜号","集装箱号","目的仓国家","目的仓物流区域","目的地","最终港/站","卸货港","船公司","实际船名","实际航次","港后拖车行","统计日期","实际到港/站","到港状态") if c in detail]
+        st.dataframe(detail[cols],hide_index=True,use_container_width=True)
+        st.download_button("下载货柜明细 CSV",detail[cols].to_csv(index=False).encode("utf-8-sig"),f"arrival_{country}.csv","text/csv",key="arrival_detail_"+country)
     with tab_carrier:
         if carrier_rows.empty:
             st.info("当前筛选范围内无货柜记录。")

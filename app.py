@@ -29,7 +29,8 @@ import postport_do_assignment
 import monthly_capacity
 from contract_rates import show_contract_rates
 from logistics_ai import show_logistics_ai
-from arrival_workbench import default_arrival_eta_range, show_arrival_workbench
+from arrival_workbench import default_arrival_eta_range, show_arrival_workbench, COUNTRY_ALIASES, COUNTRY_LABELS
+ARRIVAL_PAGES = {"港口与铁路到站动态监控中心-"+label:code for code,label in COUNTRY_LABELS.items()}
 CANADA_COUNTRIES = {"加拿大", "ca", "can", "canada"}
 import intelligent_operations
 
@@ -102,7 +103,7 @@ with st.sidebar:
     # Business domains; labels are kept separate from legacy handlers.
     navigation = {
         "港后运营管理": [
-            "全球国际物流运营总览", "港后运营工作台-美国", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
+            "全球国际物流运营总览", "港后运营工作台-美国", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "港口与铁路到站动态监控中心-澳洲", "港口与铁路到站动态监控中心-墨西哥", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
             "港后供应商产能与计划管理",
         ],
         "国际物流KPI绩效管理": ["港后供应商绩效管理", "港前供应商绩效管理", "端到端国际物流时效分析"],
@@ -408,18 +409,20 @@ with st.sidebar:
         + " / " + df.loc[non_us, "目的仓物流区域"].fillna("区域未填写").astype(str)
     )
     ca_mask = country_names.str.casefold().isin(CANADA_COUNTRIES)
-    country_scope = "CA" if page == "港口与铁路到站动态监控中心-加拿大" else "US"
+    country_scope = ARRIVAL_PAGES.get(page,"US")
+    country_mask = country_names.str.casefold().isin(COUNTRY_ALIASES[country_scope])
+    country_all = COUNTRY_LABELS[country_scope]+"所有区域"
     region_options = ["美国所有区域", "全球所有区域"] + sorted(
         set(df["运营区域选项"].dropna().tolist()) - {"美国所有区域", "全球所有区域"}
     )
-    if page == "港口与铁路到站动态监控中心-加拿大":
-        region_options = ["加拿大所有区域"] + sorted(set(df.loc[ca_mask, "运营区域选项"].dropna()))
-    elif page in ("港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大"):
-        region_options = ["美国所有区域"] + sorted(set(df.loc[us_mask, "运营区域选项"].dropna()) - {"美国所有区域"})
+    if page in ARRIVAL_PAGES:
+        region_options = [country_all] + sorted(set(df.loc[country_mask, "运营区域选项"].dropna()) - {country_all})
     if st.session_state.get("gtms_filter_region") not in region_options:
         st.session_state["gtms_filter_region"] = region_options[0]
     selected_region = st.selectbox("运营区域", region_options, key="gtms_filter_region")
-    if selected_region == "美国所有区域":
+    if page in ARRIVAL_PAGES and selected_region == country_all:
+        scope = df.loc[country_mask]
+    elif selected_region == "美国所有区域":
         scope = df.loc[us_mask]
     elif selected_region == "加拿大所有区域":
         scope = df.loc[ca_mask]
@@ -439,9 +442,9 @@ with st.sidebar:
     eta_range = None
     if eta_enabled:
         today_filter = date.today()
-        if page in ("港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大"):
+        if page in ARRIVAL_PAGES:
             default_eta_range = default_arrival_eta_range(today_filter)
-            eta_range_key = "gtms_arrival_eta_range_ca" if country_scope == "CA" else "gtms_arrival_eta_range"
+            eta_range_key = "gtms_arrival_eta_range_"+country_scope.lower()
         else:
             default_eta_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
             eta_range_key = "gtms_filter_eta_range"
@@ -450,12 +453,12 @@ with st.sidebar:
 df = scope.copy()
 if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
     df = df[df["港后拖车行"].fillna("").astype(str).str.strip().eq(selected_supplier)].copy()
-if page in ("港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大"):
+if page in ARRIVAL_PAGES:
     import inspect
     if "country" in inspect.signature(show_arrival_workbench).parameters:
         show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled, country=country_scope)
-    elif country_scope == "CA":
-        st.warning("加拿大监控模块尚未加载最新版本，请在 Streamlit Cloud 重启应用后重试。")
+    elif country_scope != "US":
+        st.warning("国家监控模块尚未加载最新版本，请在 Streamlit Cloud 重启应用后重试。")
     else:
         show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled)
     st.stop()
