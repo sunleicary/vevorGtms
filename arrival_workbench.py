@@ -38,9 +38,36 @@ MX_NODES = {
     "墨西哥城铁路站": (19.43,-99.13,r"墨西哥城|mexico[ _-]*city|ciudad[ _-]*de[ _-]*m[eé]xico|\bMXMEX\b"),
     "蒙特雷铁路站": (25.69,-100.32,r"蒙特雷|monterrey|\bMXMTY\b"),
 }
-COUNTRY_NODES = {"US":NODES,"CA":CANADA_NODES,"AU":AU_NODES,"MX":MX_NODES}
-COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥"}
+EU_NODES = {
+    "费利克斯托港": (51.95,1.31,r"felixstowe|费利克斯托|GBFXT"),
+    "南安普敦港": (50.9,-1.4,r"southampton|南安普敦|南安普顿|GBSOU"),
+    "伦敦门户港": (51.51,0.48,r"london gateway|伦敦门户|GBLGP"),
+    "利物浦港": (53.45,-3.02,r"liverpool|利物浦|GBLIV"),
+    "鹿特丹港": (51.95,4.14,r"rotterdam|鹿特丹|NLRTM"),
+    "安特卫普港": (51.27,4.32,r"antwerp|antwerpen|安特卫普|BEANR"),
+    "汉堡港": (53.53,9.96,r"hamburg|汉堡|DEHAM"),
+    "不来梅哈芬港": (53.55,8.57,r"bremerhaven|不来梅哈芬|DEBRV"),
+    "勒阿弗尔港": (49.48,0.12,r"le havre|勒阿弗尔|FRLEH"),
+    "马赛福斯港": (43.42,4.86,r"marseille|fos sur mer|马赛|FRMRS|FRFOS"),
+    "格但斯克港": (54.4,18.68,r"gdansk|gdańsk|格但斯克|PLGDN"),
+    "格丁尼亚港": (54.53,18.55,r"gdynia|格丁尼亚|PLGDY"),
+    "热那亚港": (44.4,8.92,r"genoa|genova|热那亚|ITGOA"),
+    "拉斯佩齐亚港": (44.1,9.84,r"la spezia|拉斯佩齐亚|ITSPE"),
+    "的里雅斯特港": (45.63,13.77,r"trieste|的里雅斯特|ITTRS"),
+    "巴塞罗那港": (41.35,2.16,r"barcelona|巴塞罗那|ESBCN"),
+    "瓦伦西亚港": (39.44,-0.32,r"valencia|瓦伦西亚|ESVLC"),
+    "阿尔赫西拉斯港": (36.13,-5.43,r"algeciras|阿尔赫西拉斯|ESALG"),
+    "比雷埃夫斯港": (37.94,23.63,r"piraeus|比雷埃夫斯|GRPIR"),
+    "布拉格铁路站": (50.08,14.43,r"prague|praha|布拉格|CZPRG"),
+    "杜伊斯堡铁路站": (51.45,6.75,r"duisburg|杜伊斯堡|DEDUI"),
+    "华沙铁路站": (52.23,21.01,r"warsaw|warszawa|华沙|PLWAW"),
+}
+COUNTRY_NODES = {"US":NODES,"CA":CANADA_NODES,"AU":AU_NODES,"MX":MX_NODES,"EU":EU_NODES}
+COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥","EU":"欧洲与英国"}
 COUNTRY_ALIASES = {"US":{"美国","us","usa","america","united states","united states of america"},"CA":CANADA_COUNTRIES,"AU":{"澳洲","澳大利亚","au","aus","australia"},"MX":{"墨西哥","mx","mex","mexico","méxico"}}
+from arrival_europe_config import EU_ALIAS_TO_COUNTRY
+COUNTRY_ALIASES["EU"] = set(EU_ALIAS_TO_COUNTRY)
+
 
 
 def build_arrivals(frame, today, country="US"):
@@ -82,7 +109,7 @@ def build_arrivals(frame, today, country="US"):
 
 def render_schematic(summary, country="US"):
     """Static geographic image background and live overlay cards; no map service."""
-    if country in ("AU", "MX"):
+    if country in ("AU", "MX", "EU"):
         st.dataframe(summary[["总柜量","已到港/站","未记录实际到港/站"]].reset_index(),hide_index=True,use_container_width=True)
         st.caption("按目的地识别港/站；未匹配或多重匹配归入其他/待核实。")
         return
@@ -277,6 +304,12 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
     cols=st.columns(5)
     for c,(name,val) in zip(cols,[(country_label+"总柜量",f"{len(z):,}"),("已到港/站",f"{arrived:,}"),("在途柜量",f"{len(z)-arrived:,}"),("船舶异常航次",f"{len(vessel_risk):,}"),("ETA已过待核实",f"{int(z['逾期未记录到港'].sum()):,}")]):
         c.metric(name,val,help="按船司、船名、航次、卸货港去重；海运ATA或当前日期超过卸货港ETA一天。缺失或冲突日期单列待核实。" if name=="船舶异常航次" else None)
+    if country == "EU":
+        st.subheader("欧洲与英国各国柜量")
+        country_rows = z.assign(国家=z["目的仓国家"].fillna("").astype(str).str.strip().str.casefold().map(EU_ALIAS_TO_COUNTRY))
+        country_summary = country_rows.groupby("国家").agg(总柜量=("排柜单号","size"),已到港站=("已到港/站","sum")).reset_index()
+        country_summary["未记录实际到港/站"] = country_summary["总柜量"] - country_summary["已到港站"]
+        st.dataframe(country_summary.sort_values("总柜量",ascending=False),hide_index=True,use_container_width=True)
     groups = vessel_port_groups(vessels,country)
     left,right=st.columns([2,1])
     with left:

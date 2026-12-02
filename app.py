@@ -31,8 +31,11 @@ from contract_rates import show_contract_rates
 from logistics_ai import show_logistics_ai
 # Keep navigation independent of hot-reloaded arrival module attributes.
 import arrival_workbench
-COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥"}
+COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥","EU":"欧洲与英国"}
 COUNTRY_ALIASES = {"US":{"美国","us","usa","america","united states","united states of america"},"CA":{"加拿大","ca","can","canada"},"AU":{"澳洲","澳大利亚","au","aus","australia"},"MX":{"墨西哥","mx","mex","mexico","méxico"}}
+from arrival_europe_config import EU_ALIAS_TO_COUNTRY
+COUNTRY_ALIASES["EU"] = set(EU_ALIAS_TO_COUNTRY)
+
 ARRIVAL_PAGES = {"港口与铁路到站动态监控中心-"+label:code for code,label in COUNTRY_LABELS.items()}
 default_arrival_eta_range = arrival_workbench.default_arrival_eta_range
 show_arrival_workbench = arrival_workbench.show_arrival_workbench
@@ -108,7 +111,7 @@ with st.sidebar:
     # Business domains; labels are kept separate from legacy handlers.
     navigation = {
         "港后运营管理": [
-            "全球国际物流运营总览", "港后运营工作台-美国", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "港口与铁路到站动态监控中心-澳洲", "港口与铁路到站动态监控中心-墨西哥", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
+            "全球国际物流运营总览", "港后运营工作台-美国", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "港口与铁路到站动态监控中心-澳洲", "港口与铁路到站动态监控中心-墨西哥", "港口与铁路到站动态监控中心-欧洲与英国", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
             "港后供应商产能与计划管理",
         ],
         "国际物流KPI绩效管理": ["港后供应商绩效管理", "港前供应商绩效管理", "端到端国际物流时效分析"],
@@ -420,6 +423,12 @@ with st.sidebar:
     region_options = ["美国所有区域", "全球所有区域"] + sorted(
         set(df["运营区域选项"].dropna().tolist()) - {"美国所有区域", "全球所有区域"}
     )
+    if country_scope == "EU":
+        names = country_names.str.casefold().map(EU_ALIAS_TO_COUNTRY)
+        choices = ["全部国家"] + sorted(names.loc[country_mask].dropna().unique())
+        selected_country = st.selectbox("目的仓国家", choices, key="arrival_eu_country")
+        if selected_country != "全部国家":
+            country_mask &= names.eq(selected_country)
     if page in ARRIVAL_PAGES:
         region_options = [country_all] + sorted(set(df.loc[country_mask, "运营区域选项"].dropna()) - {country_all})
     if st.session_state.get("gtms_filter_region") not in region_options:
@@ -434,7 +443,7 @@ with st.sidebar:
     elif selected_region == "全球所有区域":
         scope = df
     else:
-        scope = df.loc[df["运营区域选项"].eq(selected_region)]
+        scope = df.loc[df["运营区域选项"].eq(selected_region) & (country_mask if page in ARRIVAL_PAGES else True)]
     supplier_options = sorted(
         v for v in scope["港后拖车行"].fillna("").astype(str).str.strip().unique()
         if v and v.casefold() not in ("nan", "none", "null")
@@ -461,7 +470,7 @@ if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
 if page in ARRIVAL_PAGES:
     import inspect
     try:
-        if not {"AU","MX"}.issubset(getattr(arrival_workbench,"COUNTRY_NODES",{})):
+        if not {"AU","MX","EU"}.issubset(getattr(arrival_workbench,"COUNTRY_NODES",{})):
             reload(arrival_workbench)
         supported = getattr(arrival_workbench,"COUNTRY_NODES",{"US":None,"CA":None})
         if country_scope not in supported:
