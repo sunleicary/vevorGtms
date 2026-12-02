@@ -29,8 +29,13 @@ import postport_do_assignment
 import monthly_capacity
 from contract_rates import show_contract_rates
 from logistics_ai import show_logistics_ai
-from arrival_workbench import default_arrival_eta_range, show_arrival_workbench, COUNTRY_ALIASES, COUNTRY_LABELS
+# Keep navigation independent of hot-reloaded arrival module attributes.
+import arrival_workbench
+COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥"}
+COUNTRY_ALIASES = {"US":{"美国","us","usa","america","united states","united states of america"},"CA":{"加拿大","ca","can","canada"},"AU":{"澳洲","澳大利亚","au","aus","australia"},"MX":{"墨西哥","mx","mex","mexico","méxico"}}
 ARRIVAL_PAGES = {"港口与铁路到站动态监控中心-"+label:code for code,label in COUNTRY_LABELS.items()}
+default_arrival_eta_range = arrival_workbench.default_arrival_eta_range
+show_arrival_workbench = arrival_workbench.show_arrival_workbench
 CANADA_COUNTRIES = {"加拿大", "ca", "can", "canada"}
 import intelligent_operations
 
@@ -455,13 +460,22 @@ if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
     df = df[df["港后拖车行"].fillna("").astype(str).str.strip().eq(selected_supplier)].copy()
 if page in ARRIVAL_PAGES:
     import inspect
-    if "country" in inspect.signature(show_arrival_workbench).parameters:
-        show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled, country=country_scope)
-    elif country_scope != "US":
-        st.warning("国家监控模块尚未加载最新版本，请在 Streamlit Cloud 重启应用后重试。")
-    else:
-        show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled)
+    try:
+        if not {"AU","MX"}.issubset(getattr(arrival_workbench,"COUNTRY_NODES",{})):
+            reload(arrival_workbench)
+        supported = getattr(arrival_workbench,"COUNTRY_NODES",{"US":None,"CA":None})
+        if country_scope not in supported:
+            st.warning("国家监控模块尚未加载最新代码，请刷新页面后重试。")
+        elif "country" in inspect.signature(arrival_workbench.show_arrival_workbench).parameters:
+            arrival_workbench.show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled, country=country_scope)
+        elif country_scope == "US":
+            arrival_workbench.show_arrival_workbench(df, eta_range=eta_range, eta_enabled=eta_enabled)
+        else:
+            st.warning("国家监控模块尚未加载最新代码，请刷新页面后重试。")
+    except ImportError:
+        st.error("监控模块加载失败，请查看应用日志。其他功能不受此页面影响。")
     st.stop()
+
 if eta_enabled:
     if eta_range is not None and len(eta_range) == 2:
         start_eta, end_eta = eta_range
