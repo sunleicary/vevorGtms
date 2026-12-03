@@ -108,48 +108,44 @@ def build_arrivals(frame, today, country="US"):
 
 
 def render_europe_map(summary):
-    """Interactive geographic basemap; counts are from the current ETA cohort."""
+    """Offline schematic of Europe and the UK; not a geographic boundary dataset."""
+    import html
     import math
-    import pydeck as pdk
-    from pydeck.types import String
-    points = []
-    for name, (lat, lon, _) in EU_NODES.items():
-        total = int(summary.loc[name, "总柜量"])
-        arrived = int(summary.loc[name, "已到港/站"])
-        rail = name.endswith("铁路站")
-        points.append({
-            "position": [lon, lat], "name": name,
-            "kind": "铁路站" if rail else "海运港口",
-            "total": total, "arrived": arrived, "pending": total-arrived,
-            "overdue": int(summary.loc[name, "逾期未记录到港"]),
-            "radius": min(25, 6 + math.sqrt(total)*1.2),
-            "color": ([38,119,184,230] if rail else [220,119,45,230]) if total else [145,155,165,150],
-            "label": f"{name} {total:,}",
-        })
-    active = [p for p in points if p["total"] > 0]
-    show_zero = st.checkbox("显示零柜量节点", value=False, key="eu_map_zero_nodes")
-    visible = points if show_zero or not active else active
-    layers = [
-        pdk.Layer("ScatterplotLayer", visible, get_position="position",
-                  get_radius="radius", radius_units="pixels", get_fill_color="color",
-                  stroked=True, get_line_color=[255,255,255,255], line_width_min_pixels=1,
-                  pickable=True),
-        pdk.Layer("TextLayer", visible, get_position="position", get_text="label",
-                  get_size=12, size_units="pixels", get_color=[25,40,55,255],
-                  get_pixel_offset=[0,-20], get_alignment_baseline=String("bottom"),
-                  get_text_anchor=String("middle"), character_set=String("auto"),
-                  font_family=String("Arial, Microsoft YaHei, PingFang SC, sans-serif"),
-                  background=True, get_background_color=[255,255,255,225],
-                  background_padding=[4,2], pickable=True),
+    # Simplified hand-drawn coastlines in lon/lat; no external basemap.
+    outlines = [
+        [(-9.5,36.9),(-9.3,43),(-8,43.8),(-1.5,43.4),(-1.8,46.2),(-4.8,48.5),(-1.6,49.7),(2,51.1),(4.5,53.4),(8.5,54.9),(8.1,57.6),(10.6,57.8),(12.6,55.4),(14.2,54.2),(19,54.9),(21,56.1),(24,57.5),(28,59.5),(31,60),(32,55),(34,50),(30,46),(28,44),(28,41.9),(25,40.8),(24,38),(22,36),(21,39),(19,41),(18,43),(15,45.7),(13,45.6),(12,44),(16,41),(18,40),(16,39),(15,38),(13,41),(10,44),(7.5,43.5),(4,43),(3,42.5),(0,40.5),(-0.4,38),(-5.5,36),(-9.5,36.9)],
+        [(5,58),(5,61),(9,63),(12,66),(18,69),(25,71),(31,70),(29,65),(25,60),(22,60),(19,64),(17,61),(18,58),(14,55.5),(12,57),(11,60),(8,58)],
+        [(-5.7,50),(-3,50.2),(1.4,51.2),(0.5,53),(-1,55),(-2,57),(-3,58.7),(-5.6,58.5),(-6,56),(-4.5,54.8),(-5.2,52),(-5.7,50)],
+        [(-10.5,51.5),(-9.8,54.4),(-7.5,55.4),(-5.5,54.6),(-6,52),(-8,51.4)],
+        [(8.1,41.3),(9.7,41.2),(9.5,39),(8.3,39)],[(8.5,43),(9.5,42.8),(9.4,41.4),(8.6,41.5)],
+        [(12.4,38),(15.5,38.2),(14.8,36.7)],[(23.3,35.6),(26.3,35.5),(25.5,35)],
+        [(-24.5,63.5),(-23,66),(-17,66.5),(-13.5,65),(-16,63.5),(-21,63.2)],
     ]
-    deck = pdk.Deck(layers=layers,
-        initial_view_state=pdk.ViewState(latitude=48.5, longitude=10, zoom=3.4),
-        map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-        tooltip={"text":"{name} · {kind}\n总柜量：{total}\n已到港/站：{arrived}\n未记录实际到港/站：{pending}\nETA已过待核实：{overdue}"})
-    st.pydeck_chart(deck, height=520, use_container_width=True)
-    st.caption("橙色：海运港口 · 蓝色：铁路站 · 灰色：零柜量节点。圆点大小随柜量变化；滚轮缩放、拖动地图、悬停查看明细。底图 © OpenStreetMap contributors © CARTO。")
-    unknown = int(summary.loc["其他/待核实", "总柜量"])
-    st.caption(f"未识别目的地：{unknown:,} 柜（无可靠坐标，不绘制在地图上，仍计入总量）。")
+    def project(lon, lat):
+        return 35+(lon+25)*13.0, 25+(72-lat)*14.0
+    land = []
+    for polygon in outlines:
+        coords = [project(lon,lat) for lon,lat in polygon]
+        land.append('<polygon points="'+' '.join(f"{x:.1f},{y:.1f}" for x,y in coords)+'" fill="#dce6ed" stroke="#9eb1c2" stroke-width="1.2"/>')
+    active = [name for name in EU_NODES if int(summary.loc[name,"总柜量"]) > 0]
+    show_zero = st.checkbox("显示零柜量节点", value=False, key="eu_map_zero_nodes")
+    names = list(EU_NODES) if show_zero else active
+    dots = []
+    for name in names:
+        lat,lon,_ = EU_NODES[name]
+        x,y = project(lon,lat)
+        total = int(summary.loc[name,"总柜量"])
+        arrived = int(summary.loc[name,"已到港/站"])
+        overdue = int(summary.loc[name,"逾期未记录到港"])
+        color = ("#2877b8" if name.endswith("铁路站") else "#d97736") if total else "#929da7"
+        radius = min(12, 4+math.sqrt(total)*0.5)
+        detail = html.escape(f"{name} | 总柜量 {total} | 已到 {arrived} | 未记录到港 {total-arrived} | ETA已过 {overdue}")
+        dots.append(f'<g><title>{detail}</title><circle cx="{x:.1f}" cy="{y:.1f}" r="{radius:.1f}" fill="{color}" stroke="white" stroke-width="1.5"/><text x="{x:.1f}" y="{y-radius-3:.1f}" text-anchor="middle" font-size="11" font-weight="700" fill="#20364a" stroke="#f7fafc" stroke-width="2.5" paint-order="stroke">{html.escape(name)} {total:,}</text></g>')
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 825 565" width="100%" role="img" aria-label="欧洲与英国静态地理示意图" style="display:block;background:#f1f6fa;border:1px solid #d8e3ec;border-radius:8px">'+''.join(land)+''.join(dots)+'</svg>'
+    st.markdown(svg, unsafe_allow_html=True)
+    st.caption("欧洲与英国静态示意图（非精确国界） · 橙色：海运港口 · 蓝色：铁路站 · 灰色：零柜量节点。悬停查看节点柜量。")
+    unknown = int(summary.loc["其他/待核实","总柜量"])
+    st.caption(f"未识别目的地：{unknown:,} 柜（不绘制，仍计入总量）。")
     with st.expander("港口与铁路节点统计表"):
         st.dataframe(summary.reset_index(),hide_index=True,use_container_width=True)
 
