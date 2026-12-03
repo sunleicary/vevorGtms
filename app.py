@@ -111,7 +111,7 @@ with st.sidebar:
     # Business domains; labels are kept separate from legacy handlers.
     navigation = {
         "港后运营管理": [
-            "全球国际物流运营总览", "港后运营工作台-美国", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "港口与铁路到站动态监控中心-澳洲", "港口与铁路到站动态监控中心-墨西哥", "港口与铁路到站动态监控中心-欧洲与英国", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
+            "全球国际物流运营总览", "港口与铁路到站动态监控中心-美国", "港口与铁路到站动态监控中心-加拿大", "港口与铁路到站动态监控中心-澳洲", "港口与铁路到站动态监控中心-墨西哥", "港口与铁路到站动态监控中心-欧洲与英国", "港后运营工作台-美国", "港后运营工作台-非美国", "货柜详细信息查询", "物流AI助理", "港后拖车商DO分配", "港后LFD智能预警管理",
             "港后供应商产能与计划管理",
         ],
         "国际物流KPI绩效管理": ["港后供应商绩效管理", "港前供应商绩效管理", "端到端国际物流时效分析"],
@@ -137,7 +137,7 @@ with st.sidebar:
         st.warning("当前角色尚未开放业务页面，请联系系统管理员授权。")
         st.stop()
     if st.session_state.get("gtms_active_module") not in available_modules:
-        st.session_state["gtms_active_module"] = "港口与铁路到站动态监控中心-美国" if "港口与铁路到站动态监控中心-美国" in available_modules else available_modules[0]
+        st.session_state["gtms_active_module"] = "港后运营工作台-美国" if "港后运营工作台-美国" in available_modules else available_modules[0]
     module = st.session_state["gtms_active_module"]
     for domain in visible_domains:
         with st.expander(
@@ -173,7 +173,6 @@ with st.sidebar:
         # Preserve all existing reporting functions inside the operations workbench.
         workbench_views = {
             "运营总览": "运营总览",
-            "全球港后运营总览": "全球港后运营总览",
             "全美港后供应商总览": "全美港后供应商总览",
             "货柜查询": "货柜查询",
             "货柜详情": "货柜详情",
@@ -429,12 +428,20 @@ with st.sidebar:
         selected_country = st.selectbox("目的仓国家", choices, key="arrival_eu_country")
         if selected_country != "全部国家":
             country_mask &= names.eq(selected_country)
-    if page in ARRIVAL_PAGES:
+    if module == "港后运营工作台-美国":
+        region_options = ["美国所有区域"] + sorted(set(df.loc[us_mask,"运营区域选项"].dropna()) - {"美国所有区域"})
+    elif module == "港后运营工作台-非美国":
+        region_options = ["非美国所有区域"] + sorted(set(df.loc[~us_mask,"运营区域选项"].dropna()) - {"非美国所有区域"})
+    elif page in ARRIVAL_PAGES:
         region_options = [country_all] + sorted(set(df.loc[country_mask, "运营区域选项"].dropna()) - {country_all})
     if st.session_state.get("gtms_filter_region") not in region_options:
         st.session_state["gtms_filter_region"] = region_options[0]
     selected_region = st.selectbox("运营区域", region_options, key="gtms_filter_region")
-    if page in ARRIVAL_PAGES and selected_region == country_all:
+    if module == "港后运营工作台-非美国":
+        scope = df.loc[~us_mask & (True if selected_region == "非美国所有区域" else df["运营区域选项"].eq(selected_region))]
+    elif module == "港后运营工作台-美国":
+        scope = df.loc[us_mask & (True if selected_region == "美国所有区域" else df["运营区域选项"].eq(selected_region))]
+    elif page in ARRIVAL_PAGES and selected_region == country_all:
         scope = df.loc[country_mask]
     elif selected_region == "美国所有区域":
         scope = df.loc[us_mask]
@@ -496,6 +503,10 @@ st.caption(f"当前记录：{len(df):,} 柜")
 
 if page == "港后拖车商DO分配":
     show_do_assignment(user, DB, df)
+    st.stop()
+
+if module == "港后运营工作台-非美国":
+    show_global_overview(df.loc[~df["目的仓国家"].map(is_us_country)].copy(), non_us=True)
     st.stop()
 
 if page == "全球港后运营总览":
