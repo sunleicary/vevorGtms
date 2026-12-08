@@ -429,7 +429,7 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 9
+ALLOCATION_ALIAS_VERSION = 10
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
@@ -506,6 +506,50 @@ def allocation_excel(frame, month, plan, basis):
     return out.getvalue()
 
 
+def show_allocation_charts(result, region):
+    import pandas as pd
+    import streamlit as st
+    import altair as alt
+
+    st.markdown("### 供应商计划与实际分配占比")
+    st.caption("灰色：计划占比；蓝色：实际占比。偏差 = 实际 − 计划（百分点）。")
+    codes = list(REGIONS) if region == "全部区域" else [region]
+    for offset in range(0, len(codes), 2):
+        columns = st.columns(2) if len(codes) > 1 else [st.container()]
+        for panel, code in zip(columns, codes[offset:offset+2]):
+            with panel:
+                part = result.loc[result["区域"].eq(code)].copy()
+                total = int(part["区域总柜量"].iloc[0]) if not part.empty else 0
+                st.markdown(f"**{code} · {total:,} 柜**")
+                if part.empty:
+                    st.info("暂无计划或实际记录")
+                    continue
+                order = part.sort_values("实际柜量", ascending=False, kind="stable")["供应商"].tolist()
+                long = part.melt(id_vars=["供应商", "实际柜量", "占比差额 pp"],
+                                 value_vars=["计划占比 %", "实际占比 %"],
+                                 var_name="类型", value_name="占比")
+                long["类型"] = long["类型"].map({"计划占比 %":"计划占比", "实际占比 %":"实际占比"})
+                long["标签"] = long["占比"].map(lambda x: f"{x:.2f}%" if pd.notna(x) else "—")
+                base = alt.Chart(long).encode(
+                    y=alt.Y("供应商:N", sort=order, title=None, axis=alt.Axis(labelLimit=180)),
+                    yOffset=alt.YOffset("类型:N", sort=["计划占比","实际占比"]),
+                    x=alt.X("占比:Q", scale=alt.Scale(domain=[0,115]), title=None,
+                            axis=alt.Axis(values=[0,25,50,75,100], labelExpr="datum.value + '%'")),
+                    tooltip=[alt.Tooltip("供应商:N"), alt.Tooltip("类型:N"),
+                             alt.Tooltip("占比:Q", format=".2f"), alt.Tooltip("实际柜量:Q"),
+                             alt.Tooltip("占比差额 pp:Q", format="+.2f")])
+                bars = base.mark_bar(size=13, cornerRadiusEnd=2).encode(
+                    color=alt.Color("类型:N", scale=alt.Scale(domain=["计划占比","实际占比"],
+                                    range=["#94A3B8","#3976C5"]), legend=None))
+                labels = base.mark_text(align="left", dx=4, fontSize=11).encode(text="标签:N")
+                st.altair_chart((bars + labels).properties(height=max(130, len(order)*48)),
+                                use_container_width=True)
+                delta = part[["供应商","占比差额 pp"]].copy()
+                delta["占比差额 pp"] = delta["占比差额 pp"].map(
+                    lambda x: f"{x:+.2f} pp" if pd.notna(x) else "—")
+                st.caption("分配偏差：" + "  |  ".join(f"{n} {d}" for n,d in delta.itertuples(index=False, name=None)))
+
+
 def show_allocation_comparison(db, month, containers, latest):
     import pandas as pd
     import streamlit as st
@@ -546,6 +590,7 @@ def show_allocation_comparison(db, month, containers, latest):
     region = st.selectbox("对比区域", ["全部区域"] + list(REGIONS), key="allocation_region")
     visible = result if region == "全部区域" else result.loc[result["区域"].eq(region)]
     st.metric("所选月份区域柜量", len(detail) if region == "全部区域" else int(detail["区域"].eq(REGIONS[region]).sum()))
+    show_allocation_charts(result, region)
     if visible.empty:
         st.info("所选月份无计划供应商或业务记录。")
     else:
@@ -556,8 +601,6 @@ def show_allocation_comparison(db, month, containers, latest):
         visible = visible.copy()
         visible["产能上限"] = visible["产能上限"].astype("Int64")
         st.dataframe(visible.style.map(shade, subset=["占比差额 pp"]).format({"产能上限":"{:d}","计划占比 %":"{:.2f}","实际占比 %":"{:.2f}","占比差额 pp":"{:+.2f}"},na_rep="—"),hide_index=True,use_container_width=True)
-        if region != "全部区域":
-            st.bar_chart(visible.set_index("供应商")[["计划占比 %","实际占比 %"]])
     st.download_button("导出美国六大区域计划占比与实际占比对比分析 Excel",
                        allocation_excel(result, month, selected_plan, basis),
                        file_name=f"美国六大区域计划与实际占比_{month}.xlsx",
