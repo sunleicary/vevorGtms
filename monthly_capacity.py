@@ -369,14 +369,15 @@ def supplier_key(value):
     import re
     name = re.sub(r"\s+", "", str(value).strip()).casefold()
     name = name.rstrip(",，")
-    aliases = {"seatradeenterprisescanadainc": "seatrade",
+    aliases = {"盛世": "盛世通州", "00cl": "oocl", "seatradeenterprisescanadainc": "seatrade",
                "上海飞力达物流科技有限公司": "飞力达",
                "青岛盛世通州国际货运代理有限公司": "盛世通州",
                "运去哪物流科技集团有限公司": "运去哪"}
     return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else aliases.get(name, name)
 
 
-def allocation_comparison(containers, month, rules, date_field, has_plan):
+def allocation_comparison(containers, month, rules, date_field, has_plan, regions=None):
+    regions = REGIONS if regions is None else regions
     import pandas as pd
     z = containers.copy()
     keys = z["排柜单号"].fillna("").astype(str).str.strip()
@@ -393,7 +394,7 @@ def allocation_comparison(containers, month, rules, date_field, has_plan):
     z = z.loc[mask].copy()
     z["供应商键"] = z["港后拖车行"].fillna("").map(supplier_key)
     result = []
-    for code, region in REGIONS.items():
+    for code, region in regions.items():
         part = z.loc[z["区域"].eq(region)]
         total = len(part)
         planned = {}
@@ -429,13 +430,15 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 10
+ALLOCATION_ALIAS_VERSION = 11
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
             for code, entries in REFERENCE_ALLOCATION.items()}
 
-def allocation_excel(frame, month, plan, basis):
+def allocation_excel(frame, month, plan, basis, regions=None):
+    regions = REGIONS if regions is None else regions
+    count_label = '七' if len(regions) == 7 else '六'
     from io import BytesIO
     import pandas as pd
     from openpyxl import Workbook
@@ -445,8 +448,8 @@ def allocation_excel(frame, month, plan, basis):
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "六大区域占比对比"
-    ws.append(["美国六大区域计划占比与实际占比对比分析"])
+    ws.title = f"{count_label}大区域占比对比"
+    ws.append([f"美国{count_label}大区域计划占比与实际占比对比分析"])
     ws.merge_cells("A1:F1")
     ws["A1"].font = Font(size=16, bold=True, color="17365D")
     ws.append([f"实际月份：{month} | 计划月份：{plan['month'] if plan else '未配置'} | 统计口径：{basis}"])
@@ -455,7 +458,7 @@ def allocation_excel(frame, month, plan, basis):
     for cell in ws[3]:
         cell.fill = PatternFill("solid", fgColor="17365D")
         cell.font = Font(bold=True, color="FFFFFF")
-    for index, code in enumerate(REGIONS):
+    for index, code in enumerate(regions):
         part = frame.loc[frame["区域"].eq(code)]
         start = ws.max_row + 1
         for _, row in part.iterrows():
@@ -506,14 +509,15 @@ def allocation_excel(frame, month, plan, basis):
     return out.getvalue()
 
 
-def show_allocation_charts(result, region):
+def show_allocation_charts(result, region, regions=None):
+    regions = REGIONS if regions is None else regions
     import pandas as pd
     import streamlit as st
     import altair as alt
 
     st.markdown("### 供应商计划与实际分配占比")
     st.caption("灰色：计划占比；蓝色：实际占比。偏差 = 实际 − 计划（百分点）。")
-    codes = list(REGIONS) if region == "全部区域" else [region]
+    codes = list(regions) if region == "全部区域" else [region]
     for offset in range(0, len(codes), 2):
         columns = st.columns(2) if len(codes) > 1 else [st.container()]
         for panel, code in zip(columns, codes[offset:offset+2]):
@@ -610,3 +614,122 @@ def show_allocation_comparison(db, month, containers, latest):
         rows = detail if region == "全部区域" else detail.loc[detail["区域"].eq(REGIONS[region])]
         cols = [c for c in ["排柜单号","箱号","区域","港后拖车行",field] if c in rows.columns]
         st.dataframe(rows[cols],hide_index=True,use_container_width=True)
+
+
+# Warehouse allocation is independent of the six operational regions.
+WAREHOUSE_REGIONS = {**REGIONS, "STL": "圣路易斯 STL"}
+DEC_WAREHOUSE_PLAN = {
+    "ATL": {"运去哪": (55,10), "SEA TRADE": (25,25), "盛世通州": (20,60), "IDC": (0,5)},
+    "LA": {"SEA TRADE": (50,40), "FLYING FISH": (30,30), "飞力达": (20,30), "LC": (0,0)},
+    "NY": {"FLYING FISH": (50,25), "飞力达": (50,50), "盛世通州": (0,25)},
+    "HOU": {"运去哪": (70,50), "FLYING FISH": (30,50), "OOCL": (0,0)},
+    "CHI": {"FLYING FISH": (70,70), "运去哪": (30,30)},
+    "SAV": {"SEA TRADE": (70,70), "运去哪": (30,30), "飞力达": (0,0)},
+    "STL": {"IDC": (100,100), "OOCL": (0,0)},
+}
+
+
+def warehouse_allocation_region(row):
+    import re
+    name = re.sub(r"\s+", "", str(row.get("实际送货仓", "")).casefold())
+    if not name or name in ("nan", "none", "<na>"):
+        return "待确认"
+    if any(x in name for x in ("圣路易斯", "st.louis", "stlouis", "saintlouis")):
+        return WAREHOUSE_REGIONS["STL"]
+    if any(x in name for x in ("芝加哥", "chicago")):
+        return WAREHOUSE_REGIONS["CHI"]
+    for code, tokens in {"NY":("新泽西","newjersey"), "LA":("洛杉矶","losangeles","longbeach"),
+                         "ATL":("亚特兰大","atlanta"), "HOU":("休斯顿","houston"),
+                         "SAV":("萨凡纳","萨瓦纳","savannah")}.items():
+        if any(x in name for x in tokens):
+            return WAREHOUSE_REGIONS[code]
+    return "待确认"
+
+
+def show_warehouse_capacity(db, user, containers):
+    import pandas as pd
+    import streamlit as st
+    from auth import is_admin
+    st.title("美国港后供应商产能与计划分析-到仓")
+    month = st.date_input("统计月份", date.today().replace(day=1), key="warehouse_capacity_month").strftime("%Y-%m")
+    with closing(connect(db)) as conn, conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_allocation_plan (
+            month TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        saved = conn.execute("SELECT payload FROM gtms_warehouse_allocation_plan WHERE month=?", (month,)).fetchone()
+    cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
+    defaults = [{"区域":code,"供应商":name,"供应商类型":"正式中标" if p else "备选",
+                 "原始中标占比":old,"计划占比":p,"产能上限":None}
+                for code, entries in DEC_WAREHOUSE_PLAN.items() for name,(old,p) in entries.items()]
+    records = json.loads(saved[0]) if saved else (defaults if month == "2026-12" else [])
+    edit, compare = st.tabs(["月度配比","计划与实际对比"])
+    with edit:
+        st.caption("七大业务分配区域独立管理；产能未提供时留空。HOU 的 00CL 暂按 OOCL 展示，请核实。")
+        frame = pd.DataFrame(records, columns=cols)
+        frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="coerce").astype("Int64")
+        if is_admin(user) or user.get("role") == "港后运营人员":
+            upload = st.file_uploader("导入七区计划 Excel（列名与下表一致，占比填写0至100）", type=["xlsx"], key="warehouse_plan_upload")
+            if upload:
+                try:
+                    frame = pd.read_excel(upload)[cols]
+                except Exception as exc:
+                    st.error(f"导入失败：{exc}")
+            edited = st.data_editor(frame, num_rows="dynamic", hide_index=True, key=f"warehouse_plan_{month}",
+                column_config={"区域":st.column_config.SelectboxColumn(options=list(WAREHOUSE_REGIONS)),
+                               "供应商类型":st.column_config.SelectboxColumn(options=["正式中标","备选"]),
+                               "产能上限":st.column_config.NumberColumn(min_value=0,step=1,format="%d"),
+                               "计划占比":st.column_config.NumberColumn(min_value=0,max_value=100),
+                               "原始中标占比":st.column_config.NumberColumn(min_value=0,max_value=100)})
+            if st.button("保存月度到仓计划", key="warehouse_plan_save"):
+                try:
+                    clean = []
+                    seen = set()
+                    for row in edited.to_dict("records"):
+                        code, name = row["区域"], str(row["供应商"]).strip()
+                        k = (code, supplier_key(name))
+                        if code not in WAREHOUSE_REGIONS or k in seen or k[1] == "待分配/未记录":
+                            raise ValueError("区域或供应商无效、重复")
+                        seen.add(k)
+                        p = whole_number(row["计划占比"], "计划占比", 10000, 100)
+                        old = whole_number(None if pd.isna(row["原始中标占比"]) else row["原始中标占比"], "原始中标占比", 10000, 100)
+                        cap = whole_number(None if pd.isna(row["产能上限"]) else row["产能上限"], "产能上限")
+                        if p is None or row["供应商类型"] not in ("正式中标","备选") or (row["供应商类型"] == "备选" and p != 0):
+                            raise ValueError("请检查供应商类型及占比")
+                        clean.append(dict(zip(cols,[code,name,row["供应商类型"],old/100 if old is not None else None,p/100,cap])))
+                    for code in WAREHOUSE_REGIONS:
+                        if abs(sum(x["计划占比"] for x in clean if x["区域"]==code)-100)>0.000001:
+                            raise ValueError(f"{code} 计划占比须合计100%")
+                    with closing(connect(db)) as conn, conn:
+                        conn.execute("""INSERT INTO gtms_warehouse_allocation_plan VALUES (?,?,?,?)
+                            ON CONFLICT(month) DO UPDATE SET payload=excluded.payload, updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
+                            (month,json.dumps(clean,ensure_ascii=False),user["username"],datetime.now(timezone.utc).isoformat()))
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+        else:
+            st.dataframe(frame, hide_index=True)
+        if not saved and records:
+            st.info("2026年12月预置方案，尚未保存；请核实后保存。")
+    with compare:
+        if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
+            st.warning("台账缺少实际送货仓或实际送仓时间字段，无法计算到仓实际占比。")
+            return
+        z = containers.copy()
+        z["原运营区域"] = z["区域"]
+        z["区域"] = z.apply(warehouse_allocation_region, axis=1)
+        rules = {code:{} for code in WAREHOUSE_REGIONS}
+        for row in records:
+            rules[row["区域"]][row["供应商"]] = (row["产能上限"],round(row["计划占比"]*100))
+        result, detail, missing = allocation_comparison(z, month, rules, "实际送仓时间", bool(records), WAREHOUSE_REGIONS)
+        unknown = detail.loc[detail["区域"].eq("待确认")]
+        st.caption(f"按实际送仓月份、实际送货仓及排柜单号去重统计；日期缺失 {missing:,} 柜。")
+        st.metric("七区已识别到仓柜量", len(detail)-len(unknown))
+        if len(unknown):
+            st.warning(f"未识别到仓区域 {len(unknown)} 柜，不计入七区分母。")
+            with st.expander("待确认货柜"):
+                st.dataframe(unknown[[k for k in ["排柜单号","实际送货仓","原运营区域","港后拖车行"] if k in unknown]],hide_index=True)
+        show_allocation_charts(result,"全部区域",WAREHOUSE_REGIONS)
+        st.dataframe(result,hide_index=True)
+        st.download_button("导出美国七大区域计划与实际占比 Excel",
+            allocation_excel(result,month,{"month":month} if records else None,"实际送仓月份",WAREHOUSE_REGIONS),
+            file_name=f"美国七大区域到仓计划与实际占比_{month}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
