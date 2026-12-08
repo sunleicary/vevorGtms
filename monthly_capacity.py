@@ -429,11 +429,71 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 7
+ALLOCATION_ALIAS_VERSION = 8
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
             for code, entries in REFERENCE_ALLOCATION.items()}
+
+def allocation_excel(frame, month, plan, basis, region):
+    from io import BytesIO
+    import pandas as pd
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "月度计划与实际"
+    headers = ["月份", "区域", "供应商", "区域总柜量", "产能上限", "实际柜量",
+               "计划占比", "实际占比", "占比差额(百分点)", "产能使用率"]
+    ws.append(headers)
+    for _, row in frame.iterrows():
+        def val(key):
+            v = row[key]
+            return None if pd.isna(v) else v
+        cap, actual = val("产能上限"), int(row["实际柜量"])
+        p, a, d = (val(k) for k in ("计划占比 %", "实际占比 %", "占比差额 pp"))
+        ws.append([month, row["区域"], str(row["供应商"]), int(row["区域总柜量"]),
+                   int(cap) if cap is not None else None, actual,
+                   float(p)/100 if p is not None else None,
+                   float(a)/100 if a is not None else None,
+                   float(d) if d is not None else None,
+                   actual/float(cap) if cap is not None and cap > 0 else None])
+        ws.cell(ws.max_row, 3).data_type = "s"
+        for col in (4, 5, 6):
+            ws.cell(ws.max_row, col).number_format = "#,##0"
+        for col in (7, 8, 10):
+            ws.cell(ws.max_row, col).number_format = "0.00%"
+        ws.cell(ws.max_row, 9).number_format = "+0.00;-0.00;0.00"
+        if d is not None and d != 0:
+            ws.cell(ws.max_row, 9).font = Font(color="167347" if d > 0 else "B42318")
+    meta = wb.create_sheet("统计说明")
+    for row in [
+        ("项目", "说明"), ("实际统计月份", month),
+        ("计划来源月份", plan["month"] if plan else "未配置"),
+        ("计划版本", plan["revision"] if plan else None),
+        ("统计口径", basis), ("导出区域", region),
+        ("实际占比", "实际柜量 / 区域总柜量；未分配计入分母"),
+        ("占比差额", "实际占比减计划占比，单位百分点"),
+        ("产能使用率", "实际柜量 / 产能上限；未配置或为零时留空"),
+        ("去重口径", "按排柜单号去重"),
+        ("区域总柜量", "同一区域各供应商行重复展示，不可直接求和"),
+    ]:
+        meta.append(row)
+    for sheet, widths in [(ws, [14,12,32,16,16,16,16,16,24,16]), (meta, [24,80])]:
+        sheet.freeze_panes = "A2"
+        for cell in sheet[1]:
+            cell.fill = PatternFill("solid", fgColor="17365D")
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.alignment = Alignment(horizontal="center")
+        for i, width in enumerate(widths, 1):
+            sheet.column_dimensions[get_column_letter(i)].width = width
+    ws.auto_filter.ref = ws.dimensions
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
 
 def show_allocation_comparison(db, month, containers, latest):
     import pandas as pd
@@ -487,7 +547,11 @@ def show_allocation_comparison(db, month, containers, latest):
         st.dataframe(visible.style.map(shade, subset=["占比差额 pp"]).format({"产能上限":"{:d}","计划占比 %":"{:.2f}","实际占比 %":"{:.2f}","占比差额 pp":"{:+.2f}"},na_rep="—"),hide_index=True,use_container_width=True)
         if region != "全部区域":
             st.bar_chart(visible.set_index("供应商")[["计划占比 %","实际占比 %"]])
-        st.download_button("导出占比对比 CSV",visible.to_csv(index=False).encode("utf-8-sig"),file_name=f"供应商占比_{month}.csv",mime="text/csv",key="allocation_export")
+        st.download_button("导出月度计划与实际产能报表 Excel",
+                           allocation_excel(visible, month, selected_plan, basis, region),
+                           file_name=f"月度计划与实际产能_{month}_{region}.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                           key="allocation_excel_export")
     with st.expander("实际业务货柜明细"):
         rows = detail if region == "全部区域" else detail.loc[detail["区域"].eq(REGIONS[region])]
         cols = [c for c in ["排柜单号","箱号","区域","港后拖车行",field] if c in rows.columns]
