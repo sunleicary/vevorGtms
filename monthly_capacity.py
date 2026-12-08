@@ -866,7 +866,6 @@ def show_warehouse_capacity(db, user, containers):
     import streamlit as st
     from auth import is_admin
     st.title("美国港后供应商产能与计划分析-到仓")
-    month = st.date_input("统计月份", date.today().replace(day=1), key="warehouse_capacity_month").strftime("%Y-%m")
     with closing(connect(db)) as conn, conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_plan (
             valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, payload TEXT NOT NULL,
@@ -949,6 +948,13 @@ def show_warehouse_capacity(db, user, containers):
                 st.info("暂无年度计划。")
         st.caption("旧月度计划保留在原表，不自动推断年度有效期。")
     with compare:
+        today = date.today()
+        years = sorted(set(range(today.year-5,today.year+2)) | {int(a[:4]) for a,b,_ in periods} | {int(b[:4]) for a,b,_ in periods})
+        left,right = st.columns(2)
+        year = left.selectbox("统计年份", years, index=years.index(today.year), key="warehouse_compare_year")
+        selected_month = right.selectbox("统计月份", list(range(1,13)), index=today.month-1, format_func=lambda m: f"{m}月", key="warehouse_compare_month")
+        month = f"{year:04d}-{selected_month:02d}"
+        st.caption(f"当前统计月份：{month}（按实际送仓日期）")
         if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
             st.warning("台账缺少实际送货仓或实际送仓时间字段，无法计算到仓实际占比。")
             return
