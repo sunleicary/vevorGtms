@@ -76,8 +76,7 @@ def parse_capacity_workbook(content, worksheet):
                 cap, share = workbook_number(row[i]), workbook_number(row[i + 1], percentage=True)
                 if cap is not None or share is not None:
                     rules[code][name] = (cap, share)
-    if demands is None:
-        raise ValueError("缺少「司顺需求」行。")
+    demands = demands or {}
     errors, excess = plan_issues(demands, rules)
     if errors:
         raise ValueError("；".join(errors))
@@ -126,22 +125,20 @@ def allocation(demand, rules):
 
 
 def plan_issues(demands, rules):
-    errors, excess = [], []
+    errors = []
     for code in REGIONS:
-        demand = demands.get(code)
         entries = rules.get(code, {})
-        if demand is None:
-            errors.append(f"{code} 请填写月需求；无需求填 0。")
-        if demand and sum(share or 0 for _, share in entries.values()) != 10000:
+        if sum(share or 0 for _, share in entries.values()) != 10000:
             errors.append(f"{code} 计划占比须合计 100%。")
+        keys = set()
         for name, (capacity, share) in entries.items():
+            k = supplier_key(name)
+            if k in keys or k == "待分配/未记录":
+                errors.append(f"{code} 供应商重复或无效：{name}")
+            keys.add(k)
             if share and capacity is None:
-                errors.append(f"{code} · {name} 请填写承诺产能。")
-        for name, target in allocation(demand, entries).items():
-            capacity = entries[name][0]
-            if capacity is not None and target > capacity:
-                excess.append(f"{code} · {name} 超承诺 {target - capacity} 柜")
-    return errors, excess
+                errors.append(f"{code} · {name} 请填写产能上限。")
+    return errors, []
 
 
 def plan_connection(db):
@@ -225,7 +222,7 @@ def show_capacity_import(db, month, expected, user):
     import streamlit as st
     from openpyxl import load_workbook
 
-    st.caption(f"导入月份：{month}。每区两列依次为承诺产能和计划占比。占比可填写 Excel 百分比或 25%。")
+    st.caption(f"导入月份：{month}。每区两列依次为产能上限和计划占比。占比可填写 Excel 百分比或 25%。")
     upload = st.file_uploader("上传六区月度矩阵（.xlsx）", type=["xlsx"], key=f"capacity_upload_{month}")
     if upload is None:
         return
@@ -249,143 +246,52 @@ def show_capacity_import(db, month, expected, user):
     except (BadZipFile, OSError, KeyError, ParseError, SyntaxError, RuntimeError):
         st.error("无法读取该 Excel 文件，请用 Excel 重新保存为 .xlsx。")
         return
-    for warning in warnings + excess:
+    import pandas as pd
+    for warning in warnings:
         st.warning(warning)
-    show_summary(month, demands, rules, [], key_suffix="excel")
-    if expected:
-        st.caption(f"本月已有 v{expected}。导入会将此表的全部配置保存为新草稿，计划与实际占比立即使用新版本，分单执行仍使用已启用版本。")
-    if st.button("确认导入为草稿", type="primary", key=f"capacity_import_{month}_{expected}"):
+    st.dataframe(pd.DataFrame([
+        {"区域": code, "供应商": name, "产能上限": cap,
+         "计划占比 %": share / 100 if share is not None else 0}
+        for code, entries in rules.items() for name, (cap, share) in entries.items()
+    ]), hide_index=True, use_container_width=True)
+    if st.button("确认导入并生效", type="primary", key=f"capacity_import_{month}_{expected}"):
         try:
-            save_plan(db, month, expected, False, demands, rules, "", user["username"])
+            save_plan(db, month, expected, True, {}, rules, "", user["username"])
         except ValueError as exc:
             st.error(str(exc))
         else:
-            st.session_state["capacity_saved"] = f"{month} Excel 已导入为草稿 v{expected + 1}。"
+            st.session_state["capacity_saved"] = f"{month} 计划已更新。"
             st.rerun()
 
 
 def show_monthly_capacity(db, user, containers):
-    import pandas as pd
     import streamlit as st
     from auth import is_admin
 
     st.title("美国六大区域月度产能与分单计划")
-    st.caption("NY 沿用美国工作台的新泽西 NJ 口径。实际分单按 DO 计划提柜月统计，待确认与已确认计入已分配。")
-    selected = st.date_input("计划月份（所选日期所在月）", date.today().replace(day=1),
+    selected = st.date_input("统计月份（所选日期所在月）", date.today().replace(day=1),
                              key="capacity_month")
     month = selected.strftime("%Y-%m")
     latest = load_plan(db, month)
-    active = load_plan(db, month, enabled_only=True)
     expected = latest["revision"] if latest else 0
-    key = f"capacity_{month}_{expected}"
-    edit, run, comparison, history = st.tabs(["月度配置", "分单执行", "计划与实际占比", "版本记录"])
-    actual = execution(db, containers)
+    edit, comparison = st.tabs(["供应商产能与计划导入", "计划与实际对比"])
     with edit:
-        can_edit = is_admin(user) or user.get("role") == "港后运营人员"
-        if can_edit:
-            with st.expander("Excel 导入"):
-                show_capacity_import(db, month, expected, user)
+        if is_admin(user) or user.get("role") == "港后运营人员":
+            show_capacity_import(db, month, expected, user)
         if latest:
-            st.caption(f"最新版本 v{expected} · {latest['status']} · {latest['updated_by']} · {latest['updated_at']}")
-        previous = (selected.replace(day=1) - pd.Timedelta(days=1)).strftime("%Y-%m")
-        copy_previous = can_edit and st.checkbox("以此前一个月的计划为配置起点", key=key + "_copy")
-        source = load_plan(db, previous) if copy_previous else latest
-        data = json.loads(source["payload"]) if source else {}
-        demands = data.get("demands", {})
-        rules = data.get("rules", {})
-        if copy_previous and not source:
-            st.info("上月没有已保存的计划。")
-        if can_edit:
-            key += "_copy" if copy_previous else "_current"
-            input_cols = st.columns(6)
-            demands = {code: col.number_input(f"{code} 月需求", min_value=0, step=1,
-                       value=demands.get(code), key=f"{key}_{code}")
-                       for col, code in zip(input_cols, REGIONS)}
-            suppliers = {name for entries in rules.values() for name in entries}
-            suppliers.update(str(name).strip() for name in containers["港后拖车行"].dropna()
-                             if str(name).strip())
-            extra = st.text_input("新增供应商（多个名称用逗号分隔）", key=key + "_add")
-            suppliers.update(name.strip() for name in extra.replace("，", ",").split(",") if name.strip())
-            if suppliers:
-                matrix = pd.DataFrame({"供应商": sorted(suppliers)})
-                config = {}
-                for code in REGIONS:
-                    cap_label, share_label = f"{code} 产能", f"{code} 计划占比 %"
-                    entries = rules.get(code, {})
-                    matrix[cap_label] = pd.array([entries.get(name, (None, None))[0]
-                                                 for name in matrix["供应商"]], dtype="Int64")
-                    shares = [entries.get(name, (None, None))[1] for name in matrix["供应商"]]
-                    matrix[share_label] = pd.array([share / 100 if share is not None else None
-                                                   for share in shares], dtype="Float64")
-                    config[cap_label] = st.column_config.NumberColumn(min_value=0, step=1)
-                    config[share_label] = st.column_config.NumberColumn(min_value=0, max_value=100, step=0.01)
-                edited = st.data_editor(matrix, disabled=["供应商"], column_config=config,
-                                        hide_index=True, use_container_width=True, key=key + "_matrix")
-                try:
-                    rules = {}
-                    for code in REGIONS:
-                        entries = {}
-                        for row in edited.to_dict("records"):
-                            cap = whole_number(row[f"{code} 产能"], f"{code} 承诺产能")
-                            share = whole_number(row[f"{code} 计划占比 %"], f"{code} 计划占比", 10000, 100)
-                            if cap is not None or share is not None:
-                                entries[row["供应商"]] = (cap, share)
-                        rules[code] = entries
-                except ValueError as exc:
-                    st.error(str(exc))
-                    rules = None
-            else:
-                st.info("请先添加供应商。")
-        if rules is not None:
-            if can_edit:
-                note = st.text_area("缺口处理说明", value=data.get("note", ""), key=key + "_note")
-            else:
-                note = data.get("note", "")
-            show_summary(month, demands, rules, actual)
-            if can_edit:
-                errors, excess = plan_issues(demands, rules)
-                for issue in errors:
-                    st.caption(issue)
-                if excess:
-                    st.warning("；".join(excess))
-                left, right = st.columns(2)
-                draft = left.button("保存草稿", key=key + "_draft")
-                enable = right.button("启用计划", key=key + "_enable",
-                                      disabled=bool(errors or (excess and not note.strip())))
-                if draft or enable:
-                    try:
-                        save_plan(db, month, expected, enable, demands, rules, note, user["username"])
-                    except ValueError as exc:
-                        st.error(str(exc))
-                    else:
-                        st.session_state["capacity_saved"] = "月度计划已启用。" if enable else "月度草稿已保存。"
-                        st.rerun()
+            import pandas as pd
+            rules = json.loads(latest["payload"])["rules"]
+            st.caption(f"当前月份计划 · 最后更新 {latest['updated_at']}")
+            st.dataframe(pd.DataFrame([
+                {"区域": code, "供应商": name, "产能上限": cap,
+                 "计划占比 %": share / 100 if share is not None else 0}
+                for code, entries in rules.items() for name, (cap, share) in entries.items()
+            ]), hide_index=True, use_container_width=True)
         message = st.session_state.pop("capacity_saved", "")
         if message:
             st.success(message)
-    with run:
-        if active:
-            st.caption(f"执行对照 · 已启用 v{active['revision']}")
-            data = json.loads(active["payload"])
-            show_summary(month, data["demands"], data["rules"], actual, details=True)
-        else:
-            st.info("本月尚未启用计划。")
-            show_summary(month, {}, {}, actual, details=True)
-
     with comparison:
         show_allocation_comparison(db, month, containers, latest)
-
-    with history:
-        versions = plan_history(db, month)
-        if versions:
-            version = st.selectbox("查看版本", versions,
-                                   format_func=lambda row: f"v{row['revision']} · {row['status']} · {row['updated_by']} · {row['updated_at']}")
-            data = json.loads(version["payload"])
-            if data["note"]:
-                st.write(data["note"])
-            show_summary(month, data["demands"], data["rules"], [], key_suffix="history")
-        else:
-            st.info("本月暂无已保存的版本。")
 
 
 def show_summary(month, demands, rules, actual, details=False, key_suffix=""):
@@ -475,11 +381,11 @@ def allocation_comparison(containers, month, rules, date_field, has_plan):
             k = supplier_key(name)
             if k in planned:
                 raise ValueError(f"{code} 计划供应商名称归一化后重复：{name}")
-            planned[k] = (name, (share or 0)/100)
+            planned[k] = (name, (share or 0)/100, _)
         counts = part["供应商键"].value_counts().to_dict()
         labels = dict(zip(part["供应商键"], part["港后拖车行"]))
         for k in sorted(set(planned) | set(counts)):
-            name, target = planned.get(k, (labels.get(k, k), 0))
+            name, target, capacity = planned.get(k, (labels.get(k, k), 0, None))
             if k == "待分配/未记录":
                 name = k
             n = int(counts.get(k, 0))
@@ -487,9 +393,9 @@ def allocation_comparison(containers, month, rules, date_field, has_plan):
             target = target if has_plan and abs(sum(v[1] for v in planned.values()) - 100) < 0.000001 else None
             delta = round(actual-target, 2) if actual is not None and target is not None else None
             result.append({"月份":month,"区域":code,"供应商":name,"区域总柜量":total,
-                           "实际柜量":n,"计划占比 %":target,"实际占比 %":round(actual,2) if actual is not None else None,
+                           "产能上限":capacity,"实际柜量":n,"计划占比 %":target,"实际占比 %":round(actual,2) if actual is not None else None,
                            "占比差额 pp":delta})
-    return pd.DataFrame(result, columns=["月份","区域","供应商","区域总柜量","实际柜量","计划占比 %","实际占比 %","占比差额 pp"]), z, missing
+    return pd.DataFrame(result, columns=["月份","区域","供应商","区域总柜量","产能上限","实际柜量","计划占比 %","实际占比 %","占比差额 pp"]), z, missing
 
 
 # Reference allocation from the 2026-12-07 workbook, Sheet1.
@@ -503,7 +409,7 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 4
+ALLOCATION_ALIAS_VERSION = 5
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
@@ -537,11 +443,9 @@ def show_allocation_comparison(db, month, containers, latest):
         st.caption(f"实际统计月份 {month} · 计划来源 {selected_plan['month']} v{selected_plan['revision']} · {selected_plan['status']} · {basis}")
         if selected_plan["month"] != month:
             st.warning("本次为跨月计划基准对比，不代表实际统计月份的历史批准计划。")
-        if selected_plan["status"] != "已启用":
-            st.info("对比使用最新导入或保存的计划；分单执行仍使用已启用版本。")
     else:
         rules = {}
-        st.warning("数据库尚无已保存的月度计划，请先在月度配置中导入并保存。")
+        st.warning("数据库尚无已保存的月度计划，请先在供应商产能与计划导入中导入并保存。")
     try:
         result, detail, missing = allocation_comparison(containers, month, rules, field, selected_plan is not None)
     except ValueError as exc:
