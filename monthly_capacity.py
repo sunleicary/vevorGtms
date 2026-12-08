@@ -922,6 +922,103 @@ def show_warehouse_excel_layout(result):
 
 
 
+def show_warehouse_detail_comparison(containers, periods):
+    import pandas as pd
+    import streamlit as st
+    import altair as alt
+    from io import BytesIO
+    from datetime import timedelta
+    today = date.today()
+    previous = (today.replace(day=1)-timedelta(days=1)).strftime("%Y-%m")
+    years = sorted(set(range(today.year-5,today.year+2)) | {int(a[:4]) for a,b,_ in periods} | {int(b[:4]) for a,b,_ in periods})
+    months = [f"{y:04d}-{m:02d}" for y in years for m in range(1,13)]
+    left,right = st.columns(2)
+    start = left.selectbox("开始月份",months,index=months.index(previous),key="warehouse_detail_start")
+    ends = [m for m in months if m>=start]
+    end = right.selectbox("结束月份",ends,index=ends.index(previous) if previous in ends else 0,key=f"warehouse_detail_end_{start}")
+    st.caption("仓库计划占比继承所属区域有效计划；实际占比按各仓库独立计算，不代表独立仓库合同承诺。")
+    required = {"实际送货仓","实际送仓时间","排柜单号","港后拖车行"}
+    if not required.issubset(containers.columns):
+        st.warning("台账缺少到仓统计字段。")
+        return
+    z = containers.copy()
+    z["港后拖车行"] = z["港后拖车行"].map(lambda v: "其他" if str(v).strip()=="深圳云翔国际货运代理有限公司" else v)
+    z["区域"] = z.apply(warehouse_allocation_region,axis=1)
+    _,detail,missing = allocation_comparison(z,start,{},"实际送仓时间",False,WAREHOUSE_REGIONS,end_month=end)
+    unknown = detail.loc[~detail["区域"].isin(WAREHOUSE_REGIONS.values())]
+    detail = detail.loc[detail["区域"].isin(WAREHOUSE_REGIONS.values())].copy()
+    detail["实际送货仓"] = detail["实际送货仓"].astype(str).str.strip()
+    fields = ["区域","海外仓","供应商","仓库总柜量","实际柜量","计划分配占比","实际分配占比","占比差额（百分点）"]
+    pieces = []
+    for (region,warehouse),part in detail.groupby(["区域","实际送货仓"],sort=False):
+        result,_,_,uncovered,_ = warehouse_effective_comparison(part,start,periods,end)
+        code = next(k for k,v in WAREHOUSE_REGIONS.items() if v==region)
+        result = result.loc[result["区域"].eq(code)].copy()
+        result["海外仓"] = warehouse
+        result = result.rename(columns={"区域总柜量":"仓库总柜量","计划占比 %":"计划分配占比","实际占比 %":"实际分配占比","占比差额 pp":"占比差额（百分点）"})
+        pieces.append(result[fields])
+    report = pd.concat(pieces,ignore_index=True) if pieces else pd.DataFrame(columns=fields)
+    report["_order"] = report["区域"].map({k:i for i,k in enumerate(WAREHOUSE_REGIONS)})
+    report = report.sort_values(["_order","海外仓","供应商"]).drop(columns="_order")
+    k1,k2,k3 = st.columns(3)
+    k1.metric("已识别到仓柜量",f"{len(detail):,}")
+    k2.metric("实际到仓仓库数",detail["实际送货仓"].nunique())
+    k3.metric("未识别区域柜量",len(unknown))
+    if len(unknown):
+        with st.expander("待确认区域货柜"):
+            st.dataframe(unknown[["排柜单号","实际送货仓","港后拖车行"]],hide_index=True)
+    st.caption(f"日期缺失：{missing:,} 柜；无有效计划的仓库保留实际占比，计划及差额留空。")
+    region = st.selectbox("运营区域",["全部区域"]+list(WAREHOUSE_REGIONS),key="warehouse_detail_region")
+    visible = report if region=="全部区域" else report.loc[report["区域"].eq(region)]
+    warehouses = sorted(visible["海外仓"].unique())
+    selected = st.selectbox("海外仓",["全部海外仓"]+warehouses,key="warehouse_detail_name")
+    if selected!="全部海外仓":
+        visible = visible.loc[visible["海外仓"].eq(selected)]
+    st.dataframe(visible.style.format({"仓库总柜量":"{:,.0f}","实际柜量":"{:,.0f}","计划分配占比":"{:.2f}%","实际分配占比":"{:.2f}%","占比差额（百分点）":"{:+.2f}"},na_rep="—").map(lambda v: "color:#167347" if pd.notna(v) and v>0 else "color:#B42318" if pd.notna(v) and v<0 else "",subset=["占比差额（百分点）"]),hide_index=True,use_container_width=True)
+    groups = list(visible.groupby(["区域","海外仓"],sort=False))
+    for offset in range(0,len(groups),2):
+        for panel,((code,name),part) in zip(st.columns(2),groups[offset:offset+2]):
+            with panel:
+                with st.container(border=True):
+                    st.markdown(f"**{code} · {name}**")
+                    st.caption(f"累计到仓：{int(part['仓库总柜量'].iloc[0]):,} 柜")
+                    long = part.melt(id_vars=["供应商"],value_vars=["计划分配占比","实际分配占比"],var_name="类型",value_name="占比")
+                    long["标签"] = long["占比"].map(lambda v:f"{v:.2f}%" if pd.notna(v) else "")
+                    base = alt.Chart(long).encode(x=alt.X("供应商:N",sort=part["供应商"].tolist(),title=None,axis=alt.Axis(labelAngle=-25)),xOffset=alt.XOffset("类型:N",sort=["计划分配占比","实际分配占比"]),y=alt.Y("占比:Q",title=None,scale=alt.Scale(domain=[0,115]),axis=alt.Axis(values=[0,25,50,75,100],labelExpr="datum.value + '%'")))
+                    bars = base.mark_bar(cornerRadiusTopLeft=4,cornerRadiusTopRight=4).encode(color=alt.Color("类型:N",scale=alt.Scale(domain=["计划分配占比","实际分配占比"],range=["#94A3B8","#3976C5"]),legend=alt.Legend(orient="bottom",title=None)),tooltip=["供应商:N","类型:N",alt.Tooltip("占比:Q",format=".2f")])
+                    labels = base.mark_text(dy=-7,fontSize=11,fontWeight="bold").encode(text="标签:N",color=alt.value("#64748B"))
+                    st.altair_chart((bars+labels).properties(height=260).configure_view(stroke=None),use_container_width=True)
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    export = visible.copy()
+    for col in ["计划分配占比","实际分配占比"]:
+        export[col] = pd.to_numeric(export[col],errors="coerce")/100
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer,engine="openpyxl") as writer:
+        export.to_excel(writer,index=False,sheet_name="海外仓占比对比",startrow=2)
+        ws = writer.sheets["海外仓占比对比"]
+        ws.cell(1,1,f"海外仓计划与实际占比对比：{start} 至 {end}")
+        ws.merge_cells("A1:H1")
+        ws["A1"].font = Font(bold=True,size=15,color="17365D")
+        for cell in ws[3]:
+            cell.fill=PatternFill("solid",fgColor="17365D")
+            cell.font=Font(bold=True,color="FFFFFF")
+        for row in ws.iter_rows(min_row=4):
+            for cell in row:
+                if cell.data_type=="f":
+                    cell.data_type="s"
+            for idx in (5,6):
+                row[idx].number_format="0.00%"
+            row[7].number_format="+0.00;-0.00;0.00"
+            if isinstance(row[7].value,(int,float)) and row[7].value:
+                row[7].font=Font(color="167347" if row[7].value>0 else "B42318")
+        for i,width in enumerate([12,48,28,16,14,18,18,24],1):
+            ws.column_dimensions[get_column_letter(i)].width=width
+        ws.freeze_panes="D4"
+        ws.auto_filter.ref=f"A3:H{ws.max_row}"
+    st.download_button("导出海外仓计划与实际占比 Excel",buffer.getvalue(),file_name=f"海外仓计划与实际占比_{start}_{end}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="warehouse_detail_export")
+
+
 def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -937,7 +1034,7 @@ def show_warehouse_capacity(db, user, containers):
             "SELECT valid_from,valid_to,payload FROM gtms_warehouse_annual_plan ORDER BY valid_from").fetchall()]
     cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
     records = []
-    edit, compare = st.tabs(["年度计划导入","计划与实际对比"])
+    edit, compare, warehouse_compare = st.tabs(["年度计划导入","计划与实际对比","海外仓计划与实际对比"])
     with edit:
         st.caption("按POD区域统一分配：同一区域全部仓库共享一套中标及调整后份额，不按仓库重复累计。产能未提供时留空。")
         st.dataframe(pd.DataFrame([{"有效期开始":a,"有效期结束":b,"供应商配置数":len(rows)} for a,b,rows in periods]),hide_index=True)
@@ -1008,6 +1105,8 @@ def show_warehouse_capacity(db, user, containers):
             if not periods:
                 st.info("暂无年度计划。")
         st.caption("旧月度计划保留在原表，不自动推断年度有效期。")
+    with warehouse_compare:
+        show_warehouse_detail_comparison(containers, periods)
     with compare:
         today = date.today()
         years = sorted(set(range(today.year-5,today.year+2)) | {int(a[:4]) for a,b,_ in periods} | {int(b[:4]) for a,b,_ in periods})
