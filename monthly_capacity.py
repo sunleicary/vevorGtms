@@ -665,28 +665,50 @@ def parse_warehouse_plan(upload):
         if old is None:
             raise ValueError("缺少中标服务商及份额列")
         def shares(value):
+            import unicodedata
             out = {}
             if pd.isna(value):
                 return out
-            for name, pct, backup in re.findall(r"([^()（）%\n,，;；]+?)\s*[（(]\s*(?:(\d+(?:\.\d+)?)\s*%|(备选))\s*[）)]",str(value)):
-                name = name.strip(" /、\t")
+            value = unicodedata.normalize("NFKC",str(value))
+            pattern = r"([^()%\n,;、/]+?)\s*(?:\(\s*(?:(\d+(?:\.\d+)?)\s*%|(备选|备用))\s*\)|(\d+(?:\.\d+)?)\s*%)"
+            for name,pct,backup,bare in re.findall(pattern,value):
+                name = name.strip(" /、\t:：")
                 if not name:
                     continue
                 name = {"盛世":"盛世通州","00CL":"OOCL"}.get(name,name)
-                out[supplier_key(name)] = (name,float(pct) if pct else 0,bool(backup))
+                key = supplier_key(name)
+                item = (name,float(pct or bare) if (pct or bare) else 0,bool(backup))
+                if key in out and out[key][1:] != item[1:]:
+                    raise ValueError(f"供应商 {name} 存在冲突份额")
+                out[key] = item
             return out
         records = []
         seen = set()
+        blocks = {}
+        code = None
         for _, row in raw.iloc[i+1:].iterrows():
-            code = next((code for prefix,code in [("ATL","ATL"),("LAX","LA"),("NYC","NY"),("HOU","HOU"),("CHI","CHI"),("SAV","SAV"),("STL","STL")] if str(row.iloc[pod]).strip().upper().startswith(prefix)),None)
+            value = str(row.iloc[pod]).strip().upper()
+            matched = next((code for prefix,code in [("ATL","ATL"),("LAX","LA"),("NYC","NY"),("NY","NY"),("HOU","HOU"),("CHI","CHI"),("SAV","SAV"),("STL","STL")] if value.startswith(prefix)),None)
+            if matched:
+                code = matched
+            elif not pd.isna(row.iloc[pod]):
+                code = None
             if not code:
                 continue
-            before, after = shares(row.iloc[old]), shares(row.iloc[new])
+            before,after = blocks.setdefault(code,({},{}))
+            for target,cell in ((before,row.iloc[old]),(after,row.iloc[new])):
+                for key,item in shares(cell).items():
+                    if key in target and target[key][1:] != item[1:]:
+                        raise ValueError(f"{code} 供应商 {item[0]} 存在冲突份额")
+                    target[key]=item
+        for code,(before,after) in blocks.items():
             if not after:
                 continue
-            if code in seen:
-                raise ValueError(f"{code} 存在重复计划行，请核对")
             seen.add(code)
+            total = sum(x[1] for x in after.values())
+            if abs(total-100)>0.000001:
+                detail = "、".join(f"{x[0]} {x[1]:g}%" for x in after.values())
+                raise ValueError(f"{code} 解析后计划占比合计 {total:g}%（应为100%）；已识别：{detail}。请核对原始份额单元格。")
             for key,(name,pct,backup) in after.items():
                 records.append([code,name,"备选" if backup else "正式中标",before.get(key,(None,0,False))[1],pct,None])
             for key,(name,pct,backup) in before.items():
@@ -911,7 +933,7 @@ def show_warehouse_capacity(db, user, containers):
                         clean.append(dict(zip(cols,[code,name,row["供应商类型"],old/100 if old is not None else None,p/100,cap])))
                     for code in WAREHOUSE_REGIONS:
                         if abs(sum(x["计划占比"] for x in clean if x["区域"]==code)-100)>0.000001:
-                            raise ValueError(f"{code} 计划占比须合计100%")
+                            raise ValueError(f"{code} 计划占比须合计100%；当前合计 {sum(x['计划占比'] for x in clean if x['区域']==code):g}%；明细：" + "、".join(f"{x['供应商']} {x['计划占比']:g}%" for x in clean if x["区域"]==code))
                     with closing(connect(db)) as conn, conn:
                         overlap = conn.execute("SELECT valid_from,valid_to FROM gtms_warehouse_annual_plan WHERE valid_from<=? AND valid_to>=?",(end.isoformat(),start.isoformat())).fetchall()
                         if overlap:
