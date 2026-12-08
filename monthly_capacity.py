@@ -445,6 +445,7 @@ def supplier_key(value):
     name = name.rstrip(",，")
     aliases = {"seatradeenterprisescanadainc": "seatrade",
                "上海飞力达物流科技有限公司": "飞力达",
+               "青岛盛世通州国际货运代理有限公司": "盛世通州",
                "运去哪物流科技集团有限公司": "运去哪"}
     return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else aliases.get(name, name)
 
@@ -501,6 +502,8 @@ REFERENCE_ALLOCATION = {
     "CHI": {"FLYING FISH": 6000, "IDC": 1000, "运去哪": 3000},
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
+
+ALLOCATION_ALIAS_VERSION = 2
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
