@@ -783,6 +783,42 @@ def warehouse_effective_comparison(z, month, periods):
     return pd.DataFrame(output,columns=result.columns),detail,missing,int((~covered & detail["区域"].isin(WAREHOUSE_REGIONS.values())).sum()),active
 
 
+def warehouse_template_snapshot(upload):
+    from openpyxl import load_workbook
+    upload.seek(0)
+    with closing(load_workbook(upload, read_only=False, data_only=True)) as wb:
+        ws = wb.worksheets[0]
+        if ws.max_row > 2000 or ws.max_column > 100:
+            raise ValueError("模板超过2000行或100列，请精简后导入")
+        rows = [[str(v) if v is not None else "" for v in row] for row in ws.values]
+        merges = [str(r) for r in ws.merged_cells.ranges]
+    upload.seek(0)
+    return {"sheet":ws.title,"rows":rows,"merges":merges}
+
+
+def show_warehouse_template(snapshot):
+    import streamlit as st
+    from html import escape
+    from openpyxl.utils.cell import range_boundaries
+    rows = snapshot["rows"]
+    spans, skip = {}, set()
+    for area in snapshot.get("merges",[]):
+        a,b,c,d = range_boundaries(area)
+        spans[(b,a)] = (d-b+1,c-a+1)
+        skip.update((i,j) for i in range(b,d+1) for j in range(a,c+1) if (i,j)!=(b,a))
+    parts = ['<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:14px">']
+    for i,row in enumerate(rows,1):
+        parts.append("<tr>")
+        for j,value in enumerate(row,1):
+            if (i,j) in skip:
+                continue
+            rs,cs = spans.get((i,j),(1,1))
+            parts.append(f'<td rowspan="{rs}" colspan="{cs}" style="border:1px solid #888;padding:8px;white-space:pre-wrap;min-width:90px">{escape(value)}</td>')
+        parts.append("</tr>")
+    parts.append("</table></div>")
+    st.markdown("".join(parts),unsafe_allow_html=True)
+
+
 def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -793,6 +829,8 @@ def show_warehouse_capacity(db, user, containers):
         conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_plan (
             valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, payload TEXT NOT NULL,
             updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(valid_from,valid_to))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_template (valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY(valid_from,valid_to))""")
+        snapshots = {(r[0],r[1]):json.loads(r[2]) for r in conn.execute("SELECT valid_from,valid_to,snapshot FROM gtms_warehouse_annual_template").fetchall()}
         periods = [(r[0],r[1],json.loads(r[2])) for r in conn.execute(
             "SELECT valid_from,valid_to,payload FROM gtms_warehouse_annual_plan ORDER BY valid_from").fetchall()]
     cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
@@ -801,6 +839,13 @@ def show_warehouse_capacity(db, user, containers):
     with edit:
         st.caption("七大业务分配区域独立管理；产能未提供时留空。HOU 的 00CL 暂按 OOCL 展示，请核实。")
         st.dataframe(pd.DataFrame([{"有效期开始":a,"有效期结束":b,"供应商配置数":len(rows)} for a,b,rows in periods]),hide_index=True)
+        if periods:
+            selected_period = st.selectbox("查看已导入年度计划", [(a,b) for a,b,_ in periods], format_func=lambda x: f"{x[0]} 至 {x[1]}")
+            if selected_period in snapshots:
+                show_warehouse_template(snapshots[selected_period])
+            else:
+                st.info("此历史计划未保存原始模板，请参考解析明细。")
+                st.dataframe(pd.DataFrame(next(rows for a,b,rows in periods if (a,b)==selected_period)),hide_index=True)
         frame = pd.DataFrame(records, columns=cols)
         frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="coerce").astype("Int64")
         if is_admin(user) or user.get("role") == "港后运营人员":
@@ -809,6 +854,7 @@ def show_warehouse_capacity(db, user, containers):
             valid_upload = False
             if upload:
                 try:
+                    snapshot = warehouse_template_snapshot(upload)
                     detected = warehouse_plan_dates(upload)
                     frame = parse_warehouse_plan(upload)
                     frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="raise").astype("Int64")
@@ -819,12 +865,12 @@ def show_warehouse_capacity(db, user, containers):
             end = st.date_input("有效期结束日期", value=date.fromisoformat(detected[1]) if detected[1] else None, key=f"annual_end_{detected}")
             if not all(detected):
                 st.warning("未识别完整有效期，请手动确认开始及结束日期。")
-            edited = st.data_editor(frame, num_rows="dynamic", hide_index=True, key=f"warehouse_plan_{month}",
-                column_config={"区域":st.column_config.SelectboxColumn(options=list(WAREHOUSE_REGIONS)),
-                               "供应商类型":st.column_config.SelectboxColumn(options=["正式中标","备选"]),
-                               "产能上限":st.column_config.NumberColumn(min_value=0,step=1,format="%d"),
-                               "计划占比":st.column_config.NumberColumn(min_value=0,max_value=100),
-                               "原始中标占比":st.column_config.NumberColumn(min_value=0,max_value=100)})
+            edited = frame
+            if valid_upload:
+                st.subheader("原始计划模板预览")
+                show_warehouse_template(snapshot)
+                with st.expander("后台解析明细（仅供核对）"):
+                    st.dataframe(frame,hide_index=True)
             if st.button("保存年度到仓计划", key="warehouse_plan_save", disabled=not valid_upload):
                 try:
                     if not start or not end or start > end:
@@ -852,11 +898,13 @@ def show_warehouse_capacity(db, user, containers):
                             raise ValueError("有效期与已保存计划重叠，请拆分日期后导入；原计划不会被覆盖。")
                         conn.execute("INSERT INTO gtms_warehouse_annual_plan VALUES (?,?,?,?,?)",
                             (start.isoformat(),end.isoformat(),json.dumps(clean,ensure_ascii=False),user["username"],datetime.now(timezone.utc).isoformat()))
+                        conn.execute("INSERT INTO gtms_warehouse_annual_template VALUES (?,?,?)",(start.isoformat(),end.isoformat(),json.dumps(snapshot,ensure_ascii=False)))
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
         else:
-            st.dataframe(frame, hide_index=True)
+            if not periods:
+                st.info("暂无年度计划。")
         st.caption("旧月度计划保留在原表，不自动推断年度有效期。")
     with compare:
         if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
