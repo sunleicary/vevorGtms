@@ -442,7 +442,11 @@ def supplier_key(value):
     """Normalize spelling/case/spacing only; do not guess corporate identities."""
     import re
     name = re.sub(r"\s+", "", str(value).strip()).casefold()
-    return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else name
+    name = name.rstrip(",，")
+    aliases = {"seatradeenterprisescanadainc": "seatrade",
+               "上海飞力达物流科技有限公司": "飞力达",
+               "运去哪物流科技集团有限公司": "运去哪"}
+    return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else aliases.get(name, name)
 
 
 def allocation_comparison(containers, month, rules, date_field, has_plan):
@@ -487,6 +491,21 @@ def allocation_comparison(containers, month, rules, date_field, has_plan):
     return pd.DataFrame(result, columns=["月份","区域","供应商","区域总柜量","实际柜量","计划占比 %","实际占比 %","占比差额 pp"]), z, missing
 
 
+# Reference allocation from the 2026-12-07 workbook, Sheet1.
+# Historical comparisons are benchmarks, not historical approved plans.
+REFERENCE_ALLOCATION = {
+    "NY": {"FLYING FISH": 2500, "盛世通州": 2500, "飞力达": 5000},
+    "LA": {"FLYING FISH": 3000, "飞力达": 2000, "SEATRADE": 5000},
+    "ATL": {"盛世通州": 2000, "SEATRADE": 2500, "运去哪": 5500},
+    "HOU": {"FLYING FISH": 3000, "运去哪": 7000},
+    "CHI": {"FLYING FISH": 6000, "IDC": 1000, "运去哪": 3000},
+    "SAV": {"SEATRADE": 7000, "运去哪": 3000},
+}
+
+def reference_rules():
+    return {code: {name: (None, share) for name, share in entries.items()}
+            for code, entries in REFERENCE_ALLOCATION.items()}
+
 def show_allocation_comparison(db, month, containers, active):
     import pandas as pd
     import streamlit as st
@@ -497,14 +516,18 @@ def show_allocation_comparison(db, month, containers, active):
     if field not in containers.columns:
         st.warning("业务台账缺少所选日期字段，请检查数据导入。")
         return
+    choices = ["12月7日基准分配比例（可用于历史对比）"]
     if active:
+        choices.insert(0, "本月已启用计划")
+    source = st.radio("计划占比来源", choices, horizontal=True, key="allocation_plan_source_" + month)
+    if source == "本月已启用计划":
         rules = json.loads(active["payload"])["rules"]
         st.caption(f"{month} · 已启用计划 v{active['revision']} · {basis}")
     else:
-        rules = {}
-        st.info("本月未启用计划：仅显示实际柜量与占比，差额留空。请先在月度配置中导入并启用计划。")
+        rules = reference_rules()
+        st.caption(f"{month} · 2026-12-07 Excel 基准比例 · {basis}；历史月份仅作基准对照，不代表当时批准的计划。")
     try:
-        result, detail, missing = allocation_comparison(containers, month, rules, field, bool(active))
+        result, detail, missing = allocation_comparison(containers, month, rules, field, True)
     except ValueError as exc:
         st.error(str(exc))
         return
