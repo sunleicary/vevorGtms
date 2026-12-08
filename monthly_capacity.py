@@ -376,7 +376,7 @@ def supplier_key(value):
     return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else aliases.get(name, name)
 
 
-def allocation_comparison(containers, month, rules, date_field, has_plan, regions=None):
+def allocation_comparison(containers, month, rules, date_field, has_plan, regions=None, end_month=None):
     regions = REGIONS if regions is None else regions
     import pandas as pd
     z = containers.copy()
@@ -388,7 +388,8 @@ def allocation_comparison(containers, month, rules, date_field, has_plan, region
         for field in ("目的港预计卸柜时间", "ETA（计算）", "ETA(计算)"):
             dates = dates.fillna(pd.to_datetime(z.get(field, pd.Series(index=z.index, dtype="object")), errors="coerce", format="mixed"))
     missing = int(dates.isna().sum())
-    mask = dates.dt.strftime("%Y-%m").eq(month)
+    month_values = dates.dt.strftime("%Y-%m")
+    mask = month_values.ge(month) & month_values.le(end_month or month)
     if date_field != "ETA日期":
         mask &= dates.dt.normalize().le(pd.Timestamp(date.today()))
     z = z.loc[mask].copy()
@@ -764,12 +765,15 @@ def warehouse_plan_dates(upload):
     return tuple(next(iter(found[k]),None) for k in ("start","end"))
 
 
-def warehouse_effective_comparison(z, month, periods):
+def warehouse_effective_comparison(z, month, periods, end_month=None):
     import pandas as pd
     import calendar
-    result, detail, missing = allocation_comparison(z,month,{},"实际送仓时间",False,WAREHOUSE_REGIONS)
+    end_month = end_month or month
+    result, detail, missing = allocation_comparison(z,month,{},"实际送仓时间",False,WAREHOUSE_REGIONS,end_month=end_month)
     first = date.fromisoformat(month+"-01")
-    last = date(first.year,first.month,calendar.monthrange(first.year,first.month)[1])
+    end_first = date.fromisoformat(end_month+"-01")
+    last = date(end_first.year,end_first.month,calendar.monthrange(end_first.year,end_first.month)[1])
+    period_label = month if month == end_month else f"{month} 至 {end_month}"
     cutoff = min(last,date.today())
     days = pd.to_datetime(detail["实际送仓时间"],errors="coerce",format="mixed").dt.strftime("%Y-%m-%d")
     active = [(a,b,rows) for a,b,rows in periods if a<=cutoff.isoformat() and b>=first.isoformat()]
@@ -784,7 +788,7 @@ def warehouse_effective_comparison(z, month, periods):
             code,name = row["区域"],row["供应商"]
             k = (code,supplier_key(name))
             labels[k]=name
-            caps[k]=row["产能上限"] if len(active)==1 else None
+            caps[k]=row["产能上限"] if len(active)==1 and month==end_month else None
             n = int((mask & detail["区域"].eq(WAREHOUSE_REGIONS[code])).sum())
             weights[k]=weights.get(k,0)+n*row["计划占比"]
     actual = {(r["区域"],supplier_key(r["供应商"])):r for r in result.to_dict("records")}
@@ -801,7 +805,7 @@ def warehouse_effective_comparison(z, month, periods):
             if not total and len(active)==1:
                 p=next((x["计划占比"] for x in active[0][2] if x["区域"]==code and supplier_key(x["供应商"])==k[1]),0)
             a=n/total*100 if total else None
-            output.append(dict(zip(result.columns,[month,code,labels.get(k,r.get("供应商",k[1])),total,caps.get(k),n,p,round(a,2) if a is not None else None,round(a-p,2) if a is not None and p is not None else None])))
+            output.append(dict(zip(result.columns,[period_label,code,labels.get(k,r.get("供应商",k[1])),total,caps.get(k),n,p,round(a,2) if a is not None else None,round(a-p,2) if a is not None and p is not None else None])))
     return pd.DataFrame(output,columns=result.columns),detail,missing,int((~covered & detail["区域"].isin(WAREHOUSE_REGIONS.values())).sum()),active
 
 
@@ -950,11 +954,14 @@ def show_warehouse_capacity(db, user, containers):
     with compare:
         today = date.today()
         years = sorted(set(range(today.year-5,today.year+2)) | {int(a[:4]) for a,b,_ in periods} | {int(b[:4]) for a,b,_ in periods})
+        months = [f"{y:04d}-{m:02d}" for y in years for m in range(1,13)]
+        current = today.strftime("%Y-%m")
         left,right = st.columns(2)
-        year = left.selectbox("统计年份", years, index=years.index(today.year), key="warehouse_compare_year")
-        selected_month = right.selectbox("统计月份", list(range(1,13)), index=today.month-1, format_func=lambda m: f"{m}月", key="warehouse_compare_month")
-        month = f"{year:04d}-{selected_month:02d}"
-        st.caption(f"当前统计月份：{month}（按实际送仓日期）")
+        month = left.selectbox("开始月份", months, index=months.index(current), key="warehouse_compare_start")
+        end_options = [m for m in months if m>=month]
+        end_month = right.selectbox("结束月份", end_options, index=end_options.index(current) if current in end_options else 0, key=f"warehouse_compare_end_{month}")
+        period_label = month if month==end_month else f"{month} 至 {end_month}"
+        st.caption(f"当前统计期间：{period_label}（包含首尾月份，按实际送仓日期）")
         if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
             st.warning("台账缺少实际送货仓或实际送仓时间字段，无法计算到仓实际占比。")
             return
@@ -962,11 +969,11 @@ def show_warehouse_capacity(db, user, containers):
         z["原运营区域"] = z["区域"]
         z["港后拖车行"] = z["港后拖车行"].map(lambda v: "其他" if str(v).strip() == "深圳云翔国际货运代理有限公司" else v)
         z["区域"] = z.apply(warehouse_allocation_region, axis=1)
-        result, detail, missing, uncovered, active = warehouse_effective_comparison(z,month,periods)
+        result, detail, missing, uncovered, active = warehouse_effective_comparison(z,month,periods,end_month)
         st.caption("匹配有效期：" + ("；".join(f"{a} 至 {b}" for a,b,_ in active) or "未配置"))
         if uncovered:
             st.warning(f"{uncovered} 柜没有匹配有效计划；涉及区域的计划占比及偏差留空。")
-        st.caption("跨有效期月份按各有效期实际区域柜量加权计算计划占比。")
+        st.caption("跨有效期按各有效期实际区域柜量加权计算计划占比；多月产能上限不直接累计。")
         unknown = detail.loc[detail["区域"].eq("待确认")]
         st.caption(f"按实际送仓月份、实际送货仓及排柜单号去重统计；日期缺失 {missing:,} 柜。")
         st.metric("七区已识别到仓柜量", len(detail)-len(unknown))
@@ -977,6 +984,6 @@ def show_warehouse_capacity(db, user, containers):
         show_allocation_charts(result,"全部区域",WAREHOUSE_REGIONS)
         st.dataframe(result,hide_index=True)
         st.download_button("导出美国七大区域计划与实际占比 Excel",
-            allocation_excel(result,month,{"month":"；".join(f"{a} 至 {b}" for a,b,_ in active)} if active else None,"实际送仓月份",WAREHOUSE_REGIONS),
-            file_name=f"美国七大区域到仓计划与实际占比_{month}.xlsx",
+            allocation_excel(result,period_label,{"month":"；".join(f"{a} 至 {b}" for a,b,_ in active)} if active else None,"实际送仓月份",WAREHOUSE_REGIONS),
+            file_name=f"美国七大区域到仓计划与实际占比_{month}_{end_month}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
