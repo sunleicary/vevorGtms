@@ -926,7 +926,7 @@ def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
     from auth import is_admin
-    st.title("美国港后供应商产能与计划分析-到仓")
+    st.title("美国港后供应商产能与计划管理")
     with closing(connect(db)) as conn, conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_plan (
             valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, payload TEXT NOT NULL,
