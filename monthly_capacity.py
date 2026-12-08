@@ -806,6 +806,26 @@ def show_warehouse_template(snapshot):
         a,b,c,d = range_boundaries(area)
         spans[(b,a)] = (d-b+1,c-a+1)
         skip.update((i,j) for i in range(b,d+1) for j in range(a,c+1) if (i,j)!=(b,a))
+    # Award shares apply to the entire POD block, not individual warehouse rows.
+    header = next((i for i,row in enumerate(rows,1) if any(str(v).strip().upper()=="POD" for v in row)),None)
+    if header:
+        h = rows[header-1]
+        pod = next(j for j,v in enumerate(h,1) if str(v).strip().upper()=="POD")
+        award = [j for j,v in enumerate(h,1) if "中标服务商及份额" in str(v) or "调整后中标份额" in str(v)]
+        starts = [i for i in range(header+1,len(rows)+1) if pod<=len(rows[i-1]) and str(rows[i-1][pod-1]).strip().upper().startswith(("ATL","LAX","NYC","HOU","CHI","SAV","STL"))]
+        for n,start in enumerate(starts):
+            end = starts[n+1]-1 if n+1<len(starts) else len(rows)
+            while end>start and not any(str(v).strip() for v in rows[end-1]):
+                end-=1
+            for j in [pod]+award:
+                if any((i,j) in skip for i in range(start,end+1)) or (start,j) in spans:
+                    continue
+                if any(j<=len(rows[i-1]) and str(rows[i-1][j-1]).strip() for i in range(start+1,end+1)):
+                    continue
+                if end>start:
+                    spans[(start,j)]=(end-start+1,1)
+                    skip.update((i,j) for i in range(start+1,end+1))
+    st.caption("中标服务商及份额、调整后中标份额均为POD区域级计划，适用于该区域全部仓库。")
     parts = ['<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:14px">']
     for i,row in enumerate(rows,1):
         parts.append("<tr>")
@@ -837,7 +857,7 @@ def show_warehouse_capacity(db, user, containers):
     records = []
     edit, compare = st.tabs(["年度计划导入","计划与实际对比"])
     with edit:
-        st.caption("七大业务分配区域独立管理；产能未提供时留空。HOU 的 00CL 暂按 OOCL 展示，请核实。")
+        st.caption("按POD区域统一分配：同一区域全部仓库共享一套中标及调整后份额，不按仓库重复累计。产能未提供时留空。")
         st.dataframe(pd.DataFrame([{"有效期开始":a,"有效期结束":b,"供应商配置数":len(rows)} for a,b,rows in periods]),hide_index=True)
         if periods:
             selected_period = st.selectbox("查看已导入年度计划", [(a,b) for a,b,_ in periods], format_func=lambda x: f"{x[0]} 至 {x[1]}")
