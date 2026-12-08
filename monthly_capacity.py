@@ -238,7 +238,10 @@ def show_imported_matrix(rules):
     for code in REGIONS:
         config[f"{code} 计划占比"] = st.column_config.NumberColumn(format="%.2f%%")
         config[f"{code} 产能上限"] = st.column_config.NumberColumn(format="%d")
-    st.dataframe(pd.DataFrame(rows), column_config=config, hide_index=True,
+    frame = pd.DataFrame(rows)
+    for code in REGIONS:
+        frame[f"{code} 产能上限"] = frame[f"{code} 产能上限"].astype("Int64")
+    st.dataframe(frame, column_config=config, hide_index=True,
                  use_container_width=True)
 
 
@@ -426,7 +429,7 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 6
+ALLOCATION_ALIAS_VERSION = 7
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
@@ -479,7 +482,9 @@ def show_allocation_comparison(db, month, containers, latest):
             if pd.isna(v) or v == 0:
                 return ""
             return "color: #167347" if v > 0 else "color: #b42318"
-        st.dataframe(visible.style.map(shade, subset=["占比差额 pp"]).format({"计划占比 %":"{:.2f}","实际占比 %":"{:.2f}","占比差额 pp":"{:+.2f}"},na_rep="—"),hide_index=True,use_container_width=True)
+        visible = visible.copy()
+        visible["产能上限"] = visible["产能上限"].astype("Int64")
+        st.dataframe(visible.style.map(shade, subset=["占比差额 pp"]).format({"产能上限":"{:d}","计划占比 %":"{:.2f}","实际占比 %":"{:.2f}","占比差额 pp":"{:+.2f}"},na_rep="—"),hide_index=True,use_container_width=True)
         if region != "全部区域":
             st.bar_chart(visible.set_index("供应商")[["计划占比 %","实际占比 %"]])
         st.download_button("导出占比对比 CSV",visible.to_csv(index=False).encode("utf-8-sig"),file_name=f"供应商占比_{month}.csv",mime="text/csv",key="allocation_export")
