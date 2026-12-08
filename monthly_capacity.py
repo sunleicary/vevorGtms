@@ -498,6 +498,10 @@ def allocation_excel(frame, month, plan, basis, regions=None):
         chart.width = 17
         chart.height = 9
         chart.legend.position = "b"
+        if len(regions)==7:
+            from openpyxl.chart.label import DataLabelList
+            chart.dLbls = DataLabelList(showVal=True, numFmt="0.00%", dLblPos="outEnd")
+            chart.y_axis.scaling.max = 1.15
         ws.add_chart(chart, f"{'H' if index % 2 == 0 else 'Q'}{4 + (index // 2)*19}")
     ws.freeze_panes = "C4"
     ws.auto_filter.ref = f"A3:F{ws.max_row}"
@@ -889,21 +893,33 @@ def show_warehouse_excel_layout(result):
         return styles
     styled = table.style.apply(band,axis=1).format({"实际柜量":"{:,.0f}","计划分配占比":"{:.2f}%","实际分配占比":"{:.2f}%","占比差额（百分点）":"{:+.2f}"},na_rep="—")
     st.dataframe(styled,hide_index=True,use_container_width=True,height=min(900,38+35*len(table)))
-    st.caption("灰色：计划占比；蓝色：实际占比。")
+    st.markdown("#### 区域分配占比图表")
+    st.caption("浅蓝灰：计划占比 · 深海蓝：实际占比 · 柱顶显示百分比，缺失值不绘制。")
     codes = list(WAREHOUSE_REGIONS)
     for offset in range(0,len(codes),2):
         for panel,code in zip(st.columns(2),codes[offset:offset+2]):
             with panel:
-                part = result.loc[result["区域"].eq(code)]
-                st.markdown(f"**{code} 计划与实际占比**")
-                if part.empty:
-                    st.info("无计划或实际记录")
-                    continue
-                order = part["供应商"].tolist()
-                long = part.melt(id_vars=["供应商"],value_vars=["计划占比 %","实际占比 %"],var_name="类型",value_name="占比")
-                long["类型"] = long["类型"].map({"计划占比 %":"计划占比","实际占比 %":"实际占比"})
-                base = alt.Chart(long).encode(x=alt.X("供应商:N",sort=order,title=None,axis=alt.Axis(labelAngle=-25,labelLimit=160)),xOffset=alt.XOffset("类型:N",sort=["计划占比","实际占比"]),y=alt.Y("占比:Q",title=None,scale=alt.Scale(domain=[0,100]),axis=alt.Axis(values=[0,25,50,75,100],labelExpr="datum.value + '%'")),color=alt.Color("类型:N",scale=alt.Scale(domain=["计划占比","实际占比"],range=["#94A3B8","#3976C5"]),legend=alt.Legend(orient="bottom")),tooltip=["供应商:N","类型:N",alt.Tooltip("占比:Q",format=".2f")])
-                st.altair_chart(base.mark_bar().properties(height=240),use_container_width=True)
+                with st.container(border=True):
+                    part = result.loc[result["区域"].eq(code)]
+                    st.markdown(f"**{WAREHOUSE_REGIONS[code]}**")
+                    if part.empty:
+                        st.info("无计划或实际记录")
+                        continue
+                    st.caption(f"区域累计到仓：{int(part['区域总柜量'].iloc[0]):,} 柜")
+                    order = part["供应商"].tolist()
+                    long = part.melt(id_vars=["供应商"],value_vars=["计划占比 %","实际占比 %"],var_name="类型",value_name="占比")
+                    long["类型"] = long["类型"].map({"计划占比 %":"计划占比","实际占比 %":"实际占比"})
+                    long["标签"] = long["占比"].map(lambda v: f"{v:.2f}%" if pd.notna(v) else "")
+                    base = alt.Chart(long).encode(
+                        x=alt.X("供应商:N",sort=order,title=None,axis=alt.Axis(labelAngle=-25,labelLimit=180,labelFontSize=11)),
+                        xOffset=alt.XOffset("类型:N",sort=["计划占比","实际占比"]),
+                        y=alt.Y("占比:Q",title=None,scale=alt.Scale(domain=[0,115]),axis=alt.Axis(values=[0,25,50,75,100],labelExpr="datum.value + '%'",gridColor="#CBD5E1",gridOpacity=0.35)),
+                        tooltip=["供应商:N","类型:N",alt.Tooltip("占比:Q",format=".2f")])
+                    bars = base.mark_bar(cornerRadiusTopLeft=4,cornerRadiusTopRight=4).encode(color=alt.Color("类型:N",scale=alt.Scale(domain=["计划占比","实际占比"],range=["#94A3B8","#3976C5"]),legend=alt.Legend(orient="bottom",title=None)))
+                    labels = base.mark_text(dy=-7,fontSize=11,fontWeight="bold").encode(text="标签:N",color=alt.value("#64748B"))
+                    chart = (bars+labels).properties(height=280).configure_view(stroke=None).configure_axis(domain=False,tickSize=0)
+                    st.altair_chart(chart,use_container_width=True)
+
 
 
 def show_warehouse_capacity(db, user, containers):
@@ -1017,7 +1033,10 @@ def show_warehouse_capacity(db, user, containers):
         st.caption("跨有效期按各有效期实际区域柜量加权计算计划占比；多月产能上限不直接累计。")
         unknown = detail.loc[detail["区域"].eq("待确认")]
         st.caption(f"按实际送仓月份、实际送货仓及排柜单号去重统计；日期缺失 {missing:,} 柜。")
-        st.metric("七区已识别到仓柜量", len(detail)-len(unknown))
+        k1,k2,k3 = st.columns(3)
+        k1.metric("七区累计到仓柜量", f"{len(detail)-len(unknown):,}")
+        k2.metric("有效计划覆盖柜量", f"{len(detail)-len(unknown)-uncovered:,}")
+        k3.metric("未匹配计划柜量", f"{uncovered:,}")
         if len(unknown):
             st.warning(f"未识别到仓区域 {len(unknown)} 柜，不计入七区分母。")
             with st.expander("待确认货柜"):
