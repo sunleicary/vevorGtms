@@ -646,6 +646,58 @@ def warehouse_allocation_region(row):
     return "待确认"
 
 
+def parse_warehouse_plan(upload):
+    import pandas as pd
+    import re
+    cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
+    raw = pd.read_excel(upload, header=None)
+    for i in range(min(15,len(raw))):
+        headers = [re.sub(r"\s+","",str(v)) for v in raw.iloc[i]]
+        if set(cols).issubset(headers):
+            frame = raw.iloc[i+1:].copy()
+            frame.columns = headers
+            return frame[cols].dropna(how="all")
+        if "POD" not in headers or not any("调整后中标份额" in h for h in headers):
+            continue
+        pod = headers.index("POD")
+        old = next((j for j,h in enumerate(headers) if "中标服务商及份额" in h),None)
+        new = next(j for j,h in enumerate(headers) if "调整后中标份额" in h)
+        if old is None:
+            raise ValueError("缺少中标服务商及份额列")
+        def shares(value):
+            out = {}
+            if pd.isna(value):
+                return out
+            for name, pct, backup in re.findall(r"([^()（）%\n,，;；]+?)\s*[（(]\s*(?:(\d+(?:\.\d+)?)\s*%|(备选))\s*[）)]",str(value)):
+                name = name.strip(" /、\t")
+                if not name:
+                    continue
+                name = {"盛世":"盛世通州","00CL":"OOCL"}.get(name,name)
+                out[supplier_key(name)] = (name,float(pct) if pct else 0,bool(backup))
+            return out
+        records = []
+        seen = set()
+        for _, row in raw.iloc[i+1:].iterrows():
+            code = next((code for prefix,code in [("ATL","ATL"),("LAX","LA"),("NYC","NY"),("HOU","HOU"),("CHI","CHI"),("SAV","SAV"),("STL","STL")] if str(row.iloc[pod]).strip().upper().startswith(prefix)),None)
+            if not code:
+                continue
+            before, after = shares(row.iloc[old]), shares(row.iloc[new])
+            if not after:
+                continue
+            if code in seen:
+                raise ValueError(f"{code} 存在重复计划行，请核对")
+            seen.add(code)
+            for key,(name,pct,backup) in after.items():
+                records.append([code,name,"备选" if backup else "正式中标",before.get(key,(None,0,False))[1],pct,None])
+            for key,(name,pct,backup) in before.items():
+                if key not in after:
+                    records.append([code,name,"备选",pct,0,None])
+        if seen != set(WAREHOUSE_REGIONS):
+            raise ValueError("未完整识别七区计划，缺少：" + "、".join(sorted(set(WAREHOUSE_REGIONS)-seen)))
+        return pd.DataFrame(records,columns=cols)
+    raise ValueError("无法识别表头，请使用标准六列模板或含 POD、中标服务商及份额、调整后中标份额的原始表格。")
+
+
 def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -667,10 +719,11 @@ def show_warehouse_capacity(db, user, containers):
         frame = pd.DataFrame(records, columns=cols)
         frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="coerce").astype("Int64")
         if is_admin(user) or user.get("role") == "港后运营人员":
-            upload = st.file_uploader("导入七区计划 Excel（列名与下表一致，占比填写0至100）", type=["xlsx"], key="warehouse_plan_upload")
+            upload = st.file_uploader("导入七区计划 Excel（支持原始中标方案或标准六列格式）", type=["xlsx"], key="warehouse_plan_upload")
             if upload:
                 try:
-                    frame = pd.read_excel(upload)[cols]
+                    frame = parse_warehouse_plan(upload)
+                    frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="raise").astype("Int64")
                 except Exception as exc:
                     st.error(f"导入失败：{exc}")
             edited = st.data_editor(frame, num_rows="dynamic", hide_index=True, key=f"warehouse_plan_{month}",
