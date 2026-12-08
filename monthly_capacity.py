@@ -133,7 +133,7 @@ def plan_issues(demands, rules):
         if demand is None:
             errors.append(f"{code} 请填写月需求；无需求填 0。")
         if demand and sum(share or 0 for _, share in entries.values()) != 10000:
-            errors.append(f"{code} 目标占比须合计 100%。")
+            errors.append(f"{code} 计划占比须合计 100%。")
         for name, (capacity, share) in entries.items():
             if share and capacity is None:
                 errors.append(f"{code} · {name} 请填写承诺产能。")
@@ -212,7 +212,7 @@ def execution_rows(code, month, demand, rules, actual):
                         for row in matching)
         target = targets.get(name)
         result.append({"供应商": name, "承诺产能": cap,
-                       "目标占比 %": share / 100 if share is not None else None,
+                       "计划占比 %": share / 100 if share is not None else None,
                        "目标柜量": target,
                        "目标超承诺": max(0, target - cap) if target is not None and cap is not None else None,
                        "已分配 DO": assigned, "已确认 DO": confirmed,
@@ -225,7 +225,7 @@ def show_capacity_import(db, month, expected, user):
     import streamlit as st
     from openpyxl import load_workbook
 
-    st.caption(f"导入月份：{month}。每区两列依次为承诺产能和分单占比。占比可填写 Excel 百分比或 25%。")
+    st.caption(f"导入月份：{month}。每区两列依次为承诺产能和计划占比。占比可填写 Excel 百分比或 25%。")
     upload = st.file_uploader("上传六区月度矩阵（.xlsx）", type=["xlsx"], key=f"capacity_upload_{month}")
     if upload is None:
         return
@@ -253,7 +253,7 @@ def show_capacity_import(db, month, expected, user):
         st.warning(warning)
     show_summary(month, demands, rules, [], key_suffix="excel")
     if expected:
-        st.caption(f"本月已有 v{expected}。导入会将此表的全部配置保存为新草稿，已启用版本继续用于执行对照。")
+        st.caption(f"本月已有 v{expected}。导入会将此表的全部配置保存为新草稿，计划与实际占比立即使用新版本，分单执行仍使用已启用版本。")
     if st.button("确认导入为草稿", type="primary", key=f"capacity_import_{month}_{expected}"):
         try:
             save_plan(db, month, expected, False, demands, rules, "", user["username"])
@@ -310,7 +310,7 @@ def show_monthly_capacity(db, user, containers):
                 matrix = pd.DataFrame({"供应商": sorted(suppliers)})
                 config = {}
                 for code in REGIONS:
-                    cap_label, share_label = f"{code} 产能", f"{code} 占比 %"
+                    cap_label, share_label = f"{code} 产能", f"{code} 计划占比 %"
                     entries = rules.get(code, {})
                     matrix[cap_label] = pd.array([entries.get(name, (None, None))[0]
                                                  for name in matrix["供应商"]], dtype="Int64")
@@ -327,7 +327,7 @@ def show_monthly_capacity(db, user, containers):
                         entries = {}
                         for row in edited.to_dict("records"):
                             cap = whole_number(row[f"{code} 产能"], f"{code} 承诺产能")
-                            share = whole_number(row[f"{code} 占比 %"], f"{code} 目标占比", 10000, 100)
+                            share = whole_number(row[f"{code} 计划占比 %"], f"{code} 计划占比", 10000, 100)
                             if cap is not None or share is not None:
                                 entries[row["供应商"]] = (cap, share)
                         rules[code] = entries
@@ -373,7 +373,7 @@ def show_monthly_capacity(db, user, containers):
             show_summary(month, {}, {}, actual, details=True)
 
     with comparison:
-        show_allocation_comparison(db, month, containers, active)
+        show_allocation_comparison(db, month, containers, latest)
 
     with history:
         versions = plan_history(db, month)
@@ -401,7 +401,7 @@ def show_summary(month, demands, rules, actual, details=False, key_suffix=""):
         excess = [row["目标超承诺"] for row in rows if row["目标柜量"]]
         complete = allocation(demand, entries) and all(value is not None for value in excess)
         totals.append({"区域": code, "月需求": demand, "已填承诺产能": capacities,
-                       "目标占比合计 %": sum(share or 0 for _, share in entries.values()) / 100,
+                       "计划占比合计 %": sum(share or 0 for _, share in entries.values()) / 100,
                        "区域产能缺口": max(0, demand - capacities) if demand is not None else None,
                        "目标分单超承诺": sum(excess) if complete else None,
                        "已分配 DO": sum(row["已分配 DO"] for row in rows),
@@ -503,13 +503,13 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 2
+ALLOCATION_ALIAS_VERSION = 3
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
             for code, entries in REFERENCE_ALLOCATION.items()}
 
-def show_allocation_comparison(db, month, containers, active):
+def show_allocation_comparison(db, month, containers, latest):
     import pandas as pd
     import streamlit as st
     st.subheader("月度供应商计划与实际占比")
@@ -519,16 +519,14 @@ def show_allocation_comparison(db, month, containers, active):
     if field not in containers.columns:
         st.warning("业务台账缺少所选日期字段，请检查数据导入。")
         return
-    choices = ["12月7日基准分配比例（可用于历史对比）"]
-    if active:
-        choices.insert(0, "本月已启用计划")
-    source = st.radio("计划占比来源", choices, horizontal=True, key="allocation_plan_source_" + month)
-    if source == "本月已启用计划":
-        rules = json.loads(active["payload"])["rules"]
-        st.caption(f"{month} · 已启用计划 v{active['revision']} · {basis}")
+    if latest:
+        rules = json.loads(latest["payload"])["rules"]
+        st.caption(f"{month} · 最新计划 v{latest['revision']} · {latest['status']} · {basis}")
+        if latest["status"] != "已启用":
+            st.info("对比使用最新导入或保存的计划；分单执行仍使用已启用版本。")
     else:
         rules = reference_rules()
-        st.caption(f"{month} · 2026-12-07 Excel 基准比例 · {basis}；历史月份仅作基准对照，不代表当时批准的计划。")
+        st.caption(f"{month} · 尚无月度计划，使用 2026-12-07 Excel 基准比例 · {basis}；仅作基准对照。")
     try:
         result, detail, missing = allocation_comparison(containers, month, rules, field, True)
     except ValueError as exc:
