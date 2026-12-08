@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-3":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-4":
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -332,7 +332,7 @@ if page == "数据管理":
             os.unlink(path)
     st.stop()
 
-CAPACITY_PAGE = "美国港后供应商产能与计划管理"
+CAPACITY_PAGE = "美国港后供应商计划与执行管理"
 if page == CAPACITY_PAGE:
     with db_connect(DB) as conn:
         has_containers = conn.execute(
