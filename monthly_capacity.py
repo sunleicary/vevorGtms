@@ -1034,7 +1034,7 @@ def show_warehouse_capacity(db, user, containers):
             "SELECT valid_from,valid_to,payload FROM gtms_warehouse_annual_plan ORDER BY valid_from").fetchall()]
     cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
     records = []
-    edit, compare, warehouse_compare = st.tabs(["年度计划导入","计划与实际对比","海外仓计划与实际对比"])
+    edit, compare, warehouse_compare = st.tabs(["年度计划导入","计划与实际对比","计划与实际占比-到仓"])
     with edit:
         st.caption("按POD区域统一分配：同一区域全部仓库共享一套中标及调整后份额，不按仓库重复累计。产能未提供时留空。")
         st.dataframe(pd.DataFrame([{"有效期开始":a,"有效期结束":b,"供应商配置数":len(rows)} for a,b,rows in periods]),hide_index=True)
