@@ -278,7 +278,7 @@ def show_monthly_capacity(db, user, containers):
     active = load_plan(db, month, enabled_only=True)
     expected = latest["revision"] if latest else 0
     key = f"capacity_{month}_{expected}"
-    edit, run, history = st.tabs(["月度配置", "分单执行", "版本记录"])
+    edit, run, comparison, history = st.tabs(["月度配置", "分单执行", "计划与实际占比", "版本记录"])
     actual = execution(db, containers)
     with edit:
         can_edit = is_admin(user) or user.get("role") == "港后运营人员"
@@ -372,6 +372,9 @@ def show_monthly_capacity(db, user, containers):
             st.info("本月尚未启用计划。")
             show_summary(month, {}, {}, actual, details=True)
 
+    with comparison:
+        show_allocation_comparison(db, month, containers, active)
+
     with history:
         versions = plan_history(db, month)
         if versions:
@@ -433,3 +436,94 @@ def show_workbench_capacity(db, month, code, actual):
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             else:
                 st.info("此区域暂无供应商配置或当月 DO。")
+
+
+def supplier_key(value):
+    """Normalize spelling/case/spacing only; do not guess corporate identities."""
+    import re
+    name = re.sub(r"\s+", "", str(value).strip()).casefold()
+    return "待分配/未记录" if name in ("", "nan", "none", "<na>", "港后拖车测试") else name
+
+
+def allocation_comparison(containers, month, rules, date_field, has_plan):
+    import pandas as pd
+    z = containers.copy()
+    keys = z["排柜单号"].fillna("").astype(str).str.strip()
+    z = z.assign(排柜单号=keys)
+    z = z.loc[keys.ne("")].drop_duplicates("排柜单号", keep="last").copy()
+    dates = pd.to_datetime(z.get(date_field, pd.Series(index=z.index, dtype="object")), errors="coerce", format="mixed")
+    if date_field == "ETA日期":
+        for field in ("目的港预计卸柜时间", "ETA（计算）", "ETA(计算)"):
+            dates = dates.fillna(pd.to_datetime(z.get(field, pd.Series(index=z.index, dtype="object")), errors="coerce", format="mixed"))
+    missing = int(dates.isna().sum())
+    mask = dates.dt.strftime("%Y-%m").eq(month)
+    if date_field != "ETA日期":
+        mask &= dates.dt.normalize().le(pd.Timestamp(date.today()))
+    z = z.loc[mask].copy()
+    z["供应商键"] = z["港后拖车行"].fillna("").map(supplier_key)
+    result = []
+    for code, region in REGIONS.items():
+        part = z.loc[z["区域"].eq(region)]
+        total = len(part)
+        planned = {}
+        for name, (_, share) in rules.get(code, {}).items():
+            k = supplier_key(name)
+            if k in planned:
+                raise ValueError(f"{code} 计划供应商名称归一化后重复：{name}")
+            planned[k] = (name, (share or 0)/100)
+        counts = part["供应商键"].value_counts().to_dict()
+        labels = dict(zip(part["供应商键"], part["港后拖车行"]))
+        for k in sorted(set(planned) | set(counts)):
+            name, target = planned.get(k, (labels.get(k, k), 0))
+            if k == "待分配/未记录":
+                name = k
+            n = int(counts.get(k, 0))
+            actual = n / total * 100 if total else None
+            target = target if has_plan and abs(sum(v[1] for v in planned.values()) - 100) < 0.000001 else None
+            delta = round(actual-target, 2) if actual is not None and target is not None else None
+            result.append({"月份":month,"区域":code,"供应商":name,"区域总柜量":total,
+                           "实际柜量":n,"计划占比 %":target,"实际占比 %":round(actual,2) if actual is not None else None,
+                           "占比差额 pp":delta})
+    return pd.DataFrame(result, columns=["月份","区域","供应商","区域总柜量","实际柜量","计划占比 %","实际占比 %","占比差额 pp"]), z, missing
+
+
+def show_allocation_comparison(db, month, containers, active):
+    import pandas as pd
+    import streamlit as st
+    st.subheader("月度供应商计划与实际占比")
+    fields = {"实际到港/站月份":"ATA日期","ETA月份":"ETA日期","实际提柜月份":"进口实际提箱时间"}
+    basis = st.radio("统计月份口径", list(fields), horizontal=True, key="allocation_basis")
+    field = fields[basis]
+    if field not in containers.columns:
+        st.warning("业务台账缺少所选日期字段，请检查数据导入。")
+        return
+    if active:
+        rules = json.loads(active["payload"])["rules"]
+        st.caption(f"{month} · 已启用计划 v{active['revision']} · {basis}")
+    else:
+        rules = {}
+        st.info("本月未启用计划：仅显示实际柜量与占比，差额留空。请先在月度配置中导入并启用计划。")
+    try:
+        result, detail, missing = allocation_comparison(containers, month, rules, field, bool(active))
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    st.caption(f"按排柜单号去重；未分配计入分母；全部历史记录中所选日期缺失 {missing:,} 柜（不计入月份）。差额为实际减计划，单位百分点。")
+    region = st.selectbox("对比区域", ["全部区域"] + list(REGIONS), key="allocation_region")
+    visible = result if region == "全部区域" else result.loc[result["区域"].eq(region)]
+    st.metric("所选月份区域柜量", len(detail) if region == "全部区域" else int(detail["区域"].eq(REGIONS[region]).sum()))
+    if visible.empty:
+        st.info("所选月份无计划供应商或业务记录。")
+    else:
+        def shade(v):
+            if pd.isna(v) or v == 0:
+                return ""
+            return "color: #167347" if v > 0 else "color: #b42318"
+        st.dataframe(visible.style.map(shade, subset=["占比差额 pp"]).format({"计划占比 %":"{:.2f}","实际占比 %":"{:.2f}","占比差额 pp":"{:+.2f}"},na_rep="—"),hide_index=True,use_container_width=True)
+        if region != "全部区域":
+            st.bar_chart(visible.set_index("供应商")[["计划占比 %","实际占比 %"]])
+        st.download_button("导出占比对比 CSV",visible.to_csv(index=False).encode("utf-8-sig"),file_name=f"供应商占比_{month}.csv",mime="text/csv",key="allocation_export")
+    with st.expander("实际业务货柜明细"):
+        rows = detail if region == "全部区域" else detail.loc[detail["区域"].eq(REGIONS[region])]
+        cols = [c for c in ["排柜单号","箱号","区域","港后拖车行",field] if c in rows.columns]
+        st.dataframe(rows[cols],hide_index=True,use_container_width=True)
