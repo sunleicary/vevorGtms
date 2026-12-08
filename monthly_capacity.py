@@ -768,6 +768,7 @@ def show_warehouse_capacity(db, user, containers):
             return
         z = containers.copy()
         z["原运营区域"] = z["区域"]
+        z["港后拖车行"] = z["港后拖车行"].map(lambda v: "其他" if str(v).strip() == "深圳云翔国际货运代理有限公司" else v)
         z["区域"] = z.apply(warehouse_allocation_region, axis=1)
         rules = {code:{} for code in WAREHOUSE_REGIONS}
         for row in records:
