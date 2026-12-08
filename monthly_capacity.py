@@ -865,6 +865,47 @@ def show_warehouse_template(snapshot):
     st.markdown("".join(parts),unsafe_allow_html=True)
 
 
+def show_warehouse_excel_layout(result):
+    import pandas as pd
+    import streamlit as st
+    import altair as alt
+    st.subheader("美国七大区域计划占比与实际占比对比分析")
+    fields = ["区域","供应商","实际柜量","计划占比 %","实际占比 %","占比差额 pp"]
+    names = ["区域","供应商","实际柜量","计划分配占比","实际分配占比","占比差额（百分点）"]
+    pieces = []
+    for code in WAREHOUSE_REGIONS:
+        part = result.loc[result["区域"].eq(code),fields].copy()
+        if part.empty:
+            part = pd.DataFrame([[code,"无计划或实际记录",None,None,None,None]],columns=fields)
+        pieces.append(part)
+    table = pd.concat(pieces,ignore_index=True)
+    table.columns = names
+    def band(row):
+        color = "#EDF3F8" if list(WAREHOUSE_REGIONS).index(row["区域"])%2==0 else "#FFFFFF"
+        styles = [f"background-color:{color};color:#17365D"]*len(row)
+        delta = row.iloc[-1]
+        if pd.notna(delta) and delta != 0:
+            styles[-1] += ";color:" + ("#167347" if delta>0 else "#B42318")
+        return styles
+    styled = table.style.apply(band,axis=1).format({"实际柜量":"{:,.0f}","计划分配占比":"{:.2f}%","实际分配占比":"{:.2f}%","占比差额（百分点）":"{:+.2f}"},na_rep="—")
+    st.dataframe(styled,hide_index=True,use_container_width=True,height=min(900,38+35*len(table)))
+    st.caption("灰色：计划占比；蓝色：实际占比。")
+    codes = list(WAREHOUSE_REGIONS)
+    for offset in range(0,len(codes),2):
+        for panel,code in zip(st.columns(2),codes[offset:offset+2]):
+            with panel:
+                part = result.loc[result["区域"].eq(code)]
+                st.markdown(f"**{code} 计划与实际占比**")
+                if part.empty:
+                    st.info("无计划或实际记录")
+                    continue
+                order = part["供应商"].tolist()
+                long = part.melt(id_vars=["供应商"],value_vars=["计划占比 %","实际占比 %"],var_name="类型",value_name="占比")
+                long["类型"] = long["类型"].map({"计划占比 %":"计划占比","实际占比 %":"实际占比"})
+                base = alt.Chart(long).encode(x=alt.X("供应商:N",sort=order,title=None,axis=alt.Axis(labelAngle=-25,labelLimit=160)),xOffset=alt.XOffset("类型:N",sort=["计划占比","实际占比"]),y=alt.Y("占比:Q",title=None,scale=alt.Scale(domain=[0,100]),axis=alt.Axis(values=[0,25,50,75,100],labelExpr="datum.value + '%'")),color=alt.Color("类型:N",scale=alt.Scale(domain=["计划占比","实际占比"],range=["#94A3B8","#3976C5"]),legend=alt.Legend(orient="bottom")),tooltip=["供应商:N","类型:N",alt.Tooltip("占比:Q",format=".2f")])
+                st.altair_chart(base.mark_bar().properties(height=240),use_container_width=True)
+
+
 def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -955,11 +996,11 @@ def show_warehouse_capacity(db, user, containers):
         today = date.today()
         years = sorted(set(range(today.year-5,today.year+2)) | {int(a[:4]) for a,b,_ in periods} | {int(b[:4]) for a,b,_ in periods})
         months = [f"{y:04d}-{m:02d}" for y in years for m in range(1,13)]
-        current = today.strftime("%Y-%m")
+        current = (today.replace(day=1) - __import__("datetime").timedelta(days=1)).strftime("%Y-%m")
         left,right = st.columns(2)
-        month = left.selectbox("开始月份", months, index=months.index(current), key="warehouse_compare_start")
+        month = left.selectbox("开始月份", months, index=months.index(current), key="warehouse_compare_start_v2")
         end_options = [m for m in months if m>=month]
-        end_month = right.selectbox("结束月份", end_options, index=end_options.index(current) if current in end_options else 0, key=f"warehouse_compare_end_{month}")
+        end_month = right.selectbox("结束月份", end_options, index=end_options.index(current) if current in end_options else 0, key=f"warehouse_compare_end_v2_{month}")
         period_label = month if month==end_month else f"{month} 至 {end_month}"
         st.caption(f"当前统计期间：{period_label}（包含首尾月份，按实际送仓日期）")
         if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
@@ -981,8 +1022,7 @@ def show_warehouse_capacity(db, user, containers):
             st.warning(f"未识别到仓区域 {len(unknown)} 柜，不计入七区分母。")
             with st.expander("待确认货柜"):
                 st.dataframe(unknown[[k for k in ["排柜单号","实际送货仓","原运营区域","港后拖车行"] if k in unknown]],hide_index=True)
-        show_allocation_charts(result,"全部区域",WAREHOUSE_REGIONS)
-        st.dataframe(result,hide_index=True)
+        show_warehouse_excel_layout(result)
         st.download_button("导出美国七大区域计划与实际占比 Excel",
             allocation_excel(result,period_label,{"month":"；".join(f"{a} 至 {b}" for a,b,_ in active)} if active else None,"实际送仓月份",WAREHOUSE_REGIONS),
             file_name=f"美国七大区域到仓计划与实际占比_{month}_{end_month}.xlsx",
