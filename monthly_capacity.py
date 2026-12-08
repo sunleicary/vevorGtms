@@ -698,6 +698,91 @@ def parse_warehouse_plan(upload):
     raise ValueError("无法识别表头，请使用标准六列模板或含 POD、中标服务商及份额、调整后中标份额的原始表格。")
 
 
+def warehouse_plan_dates(upload):
+    import pandas as pd
+    import re
+    from openpyxl import load_workbook
+    upload.seek(0)
+    wb = load_workbook(upload, read_only=True, data_only=True)
+    found = {"start":set(),"end":set()}
+    def parse(v):
+        if isinstance(v,(date,datetime)):
+            return v.isoformat()[:10]
+        if isinstance(v,str):
+            m = re.search(r"(20\d{2})[年./-](\d{1,2})[月./-](\d{1,2})日?",v)
+            if m:
+                return date(*map(int,m.groups())).isoformat()
+        return None
+    try:
+        for ws in wb.worksheets:
+            rows = list(ws.iter_rows(min_row=1,max_row=min(ws.max_row,500),max_col=min(ws.max_column,50),values_only=True))
+            for i,row in enumerate(rows):
+                for j,v in enumerate(row):
+                    if not isinstance(v,str):
+                        continue
+                    label = re.sub(r"\s+","",v)
+                    kind = "start" if any(x in label for x in ("有效期开始","生效日期","开始日期","有效期起始")) else "end" if any(x in label for x in ("有效期结束","失效日期","结束日期","有效期截止")) else None
+                    if kind:
+                        direct = parse(v)
+                        candidates = [direct] if direct else [parse(rows[k][j]) for k in range(i+1,len(rows)) if rows[k][j] is not None]
+                        candidates = [x for x in candidates if x]
+                        if not candidates and j+1<len(row):
+                            candidates = [parse(row[j+1])]
+                        found[kind].update(x for x in candidates if x)
+                    elif "有效期" in label:
+                        matches = re.findall(r"20\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?",v)
+                        if len(matches)==2:
+                            found["start"].add(parse(matches[0]))
+                            found["end"].add(parse(matches[1]))
+    finally:
+        wb.close()
+        upload.seek(0)
+    if any(len(v)>1 for v in found.values()):
+        raise ValueError("文件包含多个有效期，请按有效期拆分为独立文件导入。")
+    return tuple(next(iter(found[k]),None) for k in ("start","end"))
+
+
+def warehouse_effective_comparison(z, month, periods):
+    import pandas as pd
+    import calendar
+    result, detail, missing = allocation_comparison(z,month,{},"实际送仓时间",False,WAREHOUSE_REGIONS)
+    first = date.fromisoformat(month+"-01")
+    last = date(first.year,first.month,calendar.monthrange(first.year,first.month)[1])
+    cutoff = min(last,date.today())
+    days = pd.to_datetime(detail["实际送仓时间"],errors="coerce",format="mixed").dt.strftime("%Y-%m-%d")
+    active = [(a,b,rows) for a,b,rows in periods if a<=cutoff.isoformat() and b>=first.isoformat()]
+    covered = pd.Series(False,index=detail.index)
+    weights = {}
+    labels = {}
+    caps = {}
+    for a,b,rows in active:
+        mask = days.ge(a)&days.le(b)
+        covered |= mask
+        for row in rows:
+            code,name = row["区域"],row["供应商"]
+            k = (code,supplier_key(name))
+            labels[k]=name
+            caps[k]=row["产能上限"] if len(active)==1 else None
+            n = int((mask & detail["区域"].eq(WAREHOUSE_REGIONS[code])).sum())
+            weights[k]=weights.get(k,0)+n*row["计划占比"]
+    actual = {(r["区域"],supplier_key(r["供应商"])):r for r in result.to_dict("records")}
+    output=[]
+    for code in WAREHOUSE_REGIONS:
+        regionmask=detail["区域"].eq(WAREHOUSE_REGIONS[code])
+        total=int(regionmask.sum())
+        complete=bool(active) and not bool((regionmask & ~covered).any())
+        keys=sorted(k for k in set(actual)|set(labels) if k[0]==code)
+        for k in keys:
+            r=actual.get(k,{})
+            n=int(r.get("实际柜量",0))
+            p=weights.get(k,0)/total if complete and total else None
+            if not total and len(active)==1:
+                p=next((x["计划占比"] for x in active[0][2] if x["区域"]==code and supplier_key(x["供应商"])==k[1]),0)
+            a=n/total*100 if total else None
+            output.append(dict(zip(result.columns,[month,code,labels.get(k,r.get("供应商",k[1])),total,caps.get(k),n,p,round(a,2) if a is not None else None,round(a-p,2) if a is not None and p is not None else None])))
+    return pd.DataFrame(output,columns=result.columns),detail,missing,int((~covered & detail["区域"].isin(WAREHOUSE_REGIONS.values())).sum()),active
+
+
 def show_warehouse_capacity(db, user, containers):
     import pandas as pd
     import streamlit as st
@@ -705,35 +790,45 @@ def show_warehouse_capacity(db, user, containers):
     st.title("美国港后供应商产能与计划分析-到仓")
     month = st.date_input("统计月份", date.today().replace(day=1), key="warehouse_capacity_month").strftime("%Y-%m")
     with closing(connect(db)) as conn, conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_allocation_plan (
-            month TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL)""")
-        saved = conn.execute("SELECT payload FROM gtms_warehouse_allocation_plan WHERE month=?", (month,)).fetchone()
+        conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_plan (
+            valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, payload TEXT NOT NULL,
+            updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(valid_from,valid_to))""")
+        periods = [(r[0],r[1],json.loads(r[2])) for r in conn.execute(
+            "SELECT valid_from,valid_to,payload FROM gtms_warehouse_annual_plan ORDER BY valid_from").fetchall()]
     cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
-    defaults = [{"区域":code,"供应商":name,"供应商类型":"正式中标" if p else "备选",
-                 "原始中标占比":old,"计划占比":p,"产能上限":None}
-                for code, entries in DEC_WAREHOUSE_PLAN.items() for name,(old,p) in entries.items()]
-    records = json.loads(saved[0]) if saved else (defaults if month == "2026-12" else [])
-    edit, compare = st.tabs(["月度配比","计划与实际对比"])
+    records = []
+    edit, compare = st.tabs(["年度计划导入","计划与实际对比"])
     with edit:
         st.caption("七大业务分配区域独立管理；产能未提供时留空。HOU 的 00CL 暂按 OOCL 展示，请核实。")
+        st.dataframe(pd.DataFrame([{"有效期开始":a,"有效期结束":b,"供应商配置数":len(rows)} for a,b,rows in periods]),hide_index=True)
         frame = pd.DataFrame(records, columns=cols)
         frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="coerce").astype("Int64")
         if is_admin(user) or user.get("role") == "港后运营人员":
             upload = st.file_uploader("导入七区计划 Excel（支持原始中标方案或标准六列格式）", type=["xlsx"], key="warehouse_plan_upload")
+            detected = (None,None)
+            valid_upload = False
             if upload:
                 try:
+                    detected = warehouse_plan_dates(upload)
                     frame = parse_warehouse_plan(upload)
                     frame["产能上限"] = pd.to_numeric(frame["产能上限"], errors="raise").astype("Int64")
+                    valid_upload = True
                 except Exception as exc:
                     st.error(f"导入失败：{exc}")
+            start = st.date_input("有效期开始日期", value=date.fromisoformat(detected[0]) if detected[0] else None, key=f"annual_start_{detected}")
+            end = st.date_input("有效期结束日期", value=date.fromisoformat(detected[1]) if detected[1] else None, key=f"annual_end_{detected}")
+            if not all(detected):
+                st.warning("未识别完整有效期，请手动确认开始及结束日期。")
             edited = st.data_editor(frame, num_rows="dynamic", hide_index=True, key=f"warehouse_plan_{month}",
                 column_config={"区域":st.column_config.SelectboxColumn(options=list(WAREHOUSE_REGIONS)),
                                "供应商类型":st.column_config.SelectboxColumn(options=["正式中标","备选"]),
                                "产能上限":st.column_config.NumberColumn(min_value=0,step=1,format="%d"),
                                "计划占比":st.column_config.NumberColumn(min_value=0,max_value=100),
                                "原始中标占比":st.column_config.NumberColumn(min_value=0,max_value=100)})
-            if st.button("保存月度到仓计划", key="warehouse_plan_save"):
+            if st.button("保存年度到仓计划", key="warehouse_plan_save", disabled=not valid_upload):
                 try:
+                    if not start or not end or start > end:
+                        raise ValueError("请填写有效的开始和结束日期")
                     clean = []
                     seen = set()
                     for row in edited.to_dict("records"):
@@ -752,16 +847,17 @@ def show_warehouse_capacity(db, user, containers):
                         if abs(sum(x["计划占比"] for x in clean if x["区域"]==code)-100)>0.000001:
                             raise ValueError(f"{code} 计划占比须合计100%")
                     with closing(connect(db)) as conn, conn:
-                        conn.execute("""INSERT INTO gtms_warehouse_allocation_plan VALUES (?,?,?,?)
-                            ON CONFLICT(month) DO UPDATE SET payload=excluded.payload, updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
-                            (month,json.dumps(clean,ensure_ascii=False),user["username"],datetime.now(timezone.utc).isoformat()))
+                        overlap = conn.execute("SELECT valid_from,valid_to FROM gtms_warehouse_annual_plan WHERE valid_from<=? AND valid_to>=?",(end.isoformat(),start.isoformat())).fetchall()
+                        if overlap:
+                            raise ValueError("有效期与已保存计划重叠，请拆分日期后导入；原计划不会被覆盖。")
+                        conn.execute("INSERT INTO gtms_warehouse_annual_plan VALUES (?,?,?,?,?)",
+                            (start.isoformat(),end.isoformat(),json.dumps(clean,ensure_ascii=False),user["username"],datetime.now(timezone.utc).isoformat()))
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
         else:
             st.dataframe(frame, hide_index=True)
-        if not saved and records:
-            st.info("2026年12月预置方案，尚未保存；请核实后保存。")
+        st.caption("旧月度计划保留在原表，不自动推断年度有效期。")
     with compare:
         if "实际送货仓" not in containers.columns or "实际送仓时间" not in containers.columns:
             st.warning("台账缺少实际送货仓或实际送仓时间字段，无法计算到仓实际占比。")
@@ -770,10 +866,11 @@ def show_warehouse_capacity(db, user, containers):
         z["原运营区域"] = z["区域"]
         z["港后拖车行"] = z["港后拖车行"].map(lambda v: "其他" if str(v).strip() == "深圳云翔国际货运代理有限公司" else v)
         z["区域"] = z.apply(warehouse_allocation_region, axis=1)
-        rules = {code:{} for code in WAREHOUSE_REGIONS}
-        for row in records:
-            rules[row["区域"]][row["供应商"]] = (row["产能上限"],round(row["计划占比"]*100))
-        result, detail, missing = allocation_comparison(z, month, rules, "实际送仓时间", bool(records), WAREHOUSE_REGIONS)
+        result, detail, missing, uncovered, active = warehouse_effective_comparison(z,month,periods)
+        st.caption("匹配有效期：" + ("；".join(f"{a} 至 {b}" for a,b,_ in active) or "未配置"))
+        if uncovered:
+            st.warning(f"{uncovered} 柜没有匹配有效计划；涉及区域的计划占比及偏差留空。")
+        st.caption("跨有效期月份按各有效期实际区域柜量加权计算计划占比。")
         unknown = detail.loc[detail["区域"].eq("待确认")]
         st.caption(f"按实际送仓月份、实际送货仓及排柜单号去重统计；日期缺失 {missing:,} 柜。")
         st.metric("七区已识别到仓柜量", len(detail)-len(unknown))
@@ -784,6 +881,6 @@ def show_warehouse_capacity(db, user, containers):
         show_allocation_charts(result,"全部区域",WAREHOUSE_REGIONS)
         st.dataframe(result,hide_index=True)
         st.download_button("导出美国七大区域计划与实际占比 Excel",
-            allocation_excel(result,month,{"month":month} if records else None,"实际送仓月份",WAREHOUSE_REGIONS),
+            allocation_excel(result,month,{"month":"；".join(f"{a} 至 {b}" for a,b,_ in active)} if active else None,"实际送仓月份",WAREHOUSE_REGIONS),
             file_name=f"美国七大区域到仓计划与实际占比_{month}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
