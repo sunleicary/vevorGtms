@@ -503,7 +503,7 @@ REFERENCE_ALLOCATION = {
     "SAV": {"SEATRADE": 7000, "运去哪": 3000},
 }
 
-ALLOCATION_ALIAS_VERSION = 3
+ALLOCATION_ALIAS_VERSION = 4
 
 def reference_rules():
     return {code: {name: (None, share) for name, share in entries.items()}
@@ -519,16 +519,31 @@ def show_allocation_comparison(db, month, containers, latest):
     if field not in containers.columns:
         st.warning("业务台账缺少所选日期字段，请检查数据导入。")
         return
-    if latest:
-        rules = json.loads(latest["payload"])["rules"]
-        st.caption(f"{month} · 最新计划 v{latest['revision']} · {latest['status']} · {basis}")
-        if latest["status"] != "已启用":
+    with closing(plan_connection(db)) as conn:
+        versions = [dict(row) for row in conn.execute(
+            """SELECT p.* FROM gtms_us_monthly_capacity p
+               JOIN (SELECT month, MAX(revision) AS revision
+                     FROM gtms_us_monthly_capacity GROUP BY month) v
+               ON p.month=v.month AND p.revision=v.revision
+               ORDER BY p.updated_at DESC, p.month DESC""")]
+    selected_plan = None
+    if versions:
+        default_plan = next((i for i, row in enumerate(versions) if row["month"] == month), 0)
+        selected_plan = st.selectbox(
+            "计划占比来源月份", versions, index=default_plan,
+            format_func=lambda row: f"{row['month']} · v{row['revision']} · {row['status']}",
+            key=f"allocation_source_v4_{month}_{versions[0]['month']}_{versions[0]['revision']}_{latest['revision'] if latest else 0}")
+        rules = json.loads(selected_plan["payload"])["rules"]
+        st.caption(f"实际统计月份 {month} · 计划来源 {selected_plan['month']} v{selected_plan['revision']} · {selected_plan['status']} · {basis}")
+        if selected_plan["month"] != month:
+            st.warning("本次为跨月计划基准对比，不代表实际统计月份的历史批准计划。")
+        if selected_plan["status"] != "已启用":
             st.info("对比使用最新导入或保存的计划；分单执行仍使用已启用版本。")
     else:
-        rules = reference_rules()
-        st.caption(f"{month} · 尚无月度计划，使用 2026-12-07 Excel 基准比例 · {basis}；仅作基准对照。")
+        rules = {}
+        st.warning("数据库尚无已保存的月度计划，请先在月度配置中导入并保存。")
     try:
-        result, detail, missing = allocation_comparison(containers, month, rules, field, True)
+        result, detail, missing = allocation_comparison(containers, month, rules, field, selected_plan is not None)
     except ValueError as exc:
         st.error(str(exc))
         return
