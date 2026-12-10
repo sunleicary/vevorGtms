@@ -188,7 +188,7 @@ if module not in allowed_modules:
     st.error("当前账号无权访问此模块。")
     st.stop()
 
-if page in ("港前供应商绩效管理", "端到端国际物流时效分析"):
+if page == "港前供应商绩效管理":
     st.title(page)
     st.info("功能建设中。将使用国际物流服务商KPI统一原始数据中心；考核规则尚待确认。")
     st.stop()
@@ -372,6 +372,10 @@ if (~valid_orders).any() or duplicate_orders.any():
 df = df.loc[valid_orders].copy()
 df["排柜单号"] = order_keys.loc[df.index]
 df = df.drop_duplicates(subset=["排柜单号"], keep="last").copy()
+if page == "端到端国际物流时效分析":
+    from transit_time import show_transit_time
+    show_transit_time(df, region, is_us_country)
+    st.stop()
 if page == "全球国际物流运营总览":
     from global_logistics_overview import show_global_logistics
     show_global_logistics(df)
