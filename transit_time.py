@@ -46,7 +46,7 @@ def summary(z, metrics=METRICS):
 def show_transit_time(data, region_fn, us_fn, include_return=False):
     metrics = METRICS + (["送仓至还空时效", "港后完整作业时效", "全生命周期时效"] if include_return else [])
     main_metric = "全生命周期时效" if include_return else "全程时效"
-    st.title("端到端国际物流时效分析-含还空柜" if include_return else "美国全链路运输时效分析")
+    st.title("端到端国际物流时效分析" if include_return else "美国全链路运输时效分析")
     st.caption(("实际还柜日期 − ATD日期" if include_return else "实际送仓时间 − ATD日期")+"；单位：天。按排柜单号统计，仅使用实际时间。")
     required = {"排柜单号","目的仓国家","目的仓物流区域","始发港口","ATD日期","实际送仓时间"}
     if include_return:
