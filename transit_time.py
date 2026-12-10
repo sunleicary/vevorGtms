@@ -119,8 +119,19 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
     counts["美国合计"] = counts.sum(axis=1)
     monthly.index.name = counts.index.name = "月份"
     with tabs[0]:
-        cols = ["区域","有效柜量","平均全程时效","平均送仓至还空时效","平均港后完整作业时效","平均全生命周期时效","全生命周期中位数","全生命周期P90"] if include_return else list(report.columns[:5])
-        st.dataframe(report[cols].round(1),hide_index=True,use_container_width=True)
+        if include_return:
+            columns = {
+                "区域": "区域",
+                "有效柜量": "有效柜量",
+                "平均全程时效": "平均全程时效（不含还空）",
+                "平均全生命周期时效": "平均全程时效（含还空）",
+                "平均港后完整作业时效": "平均港后完整作业时效（含还空）",
+                "平均港后时效": "平均港后送仓时效",
+            }
+            st.caption("时效单位：天；有效柜量为已送仓且已还空的有效货柜数，各分段仅使用对应时间有效的记录。")
+            st.dataframe(report[list(columns)].rename(columns=columns).round(1),hide_index=True,use_container_width=True)
+        else:
+            st.dataframe(report.iloc[:,:5].round(1),hide_index=True,use_container_width=True)
     with tabs[1]:
         st.dataframe(monthly.round(1),use_container_width=True)
         if len(valid):
