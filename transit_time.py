@@ -131,6 +131,19 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
                 extra = valid.pivot_table(index="月份",columns="区域",values=metric,aggfunc="mean").reindex(index=month_index,columns=REGIONS)
                 extra["美国合计"] = valid.groupby("月份")[metric].mean()
                 st.dataframe(extra.round(1),use_container_width=True)
+        st.subheader("月度港后送仓时效分析")
+        st.caption("实际送仓时间 − 美国卸货港ATA（海港区域）或铁路站ATA（CHI/ATL）；沿用当前月份口径和筛选条件，仅统计对应时间有效的货柜。")
+        post = valid.pivot_table(index="月份",columns="区域",values="港后时效",aggfunc="mean").reindex(index=month_index,columns=REGIONS)
+        post["美国合计"] = valid.groupby("月份")["港后时效"].mean()
+        post_counts = valid.groupby(["月份","区域"])["港后时效"].count().unstack().reindex(index=month_index,columns=REGIONS).fillna(0).astype(int)
+        post_counts["美国合计"] = post_counts.sum(axis=1)
+        post.index.name = post_counts.index.name = "月份"
+        st.dataframe(post.round(1),use_container_width=True)
+        if post.notna().any().any():
+            st.line_chart(post)
+        st.caption("港后送仓时效有效柜量")
+        st.dataframe(post_counts,use_container_width=True)
+        st.download_button("导出月度港后送仓时效 CSV",post.round(1).to_csv().encode("utf-8-sig"),"postport_monthly_return.csv" if include_return else "postport_monthly.csv","text/csv")
         st.caption("各月有效柜量")
         st.dataframe(counts,use_container_width=True)
     with tabs[2]:
