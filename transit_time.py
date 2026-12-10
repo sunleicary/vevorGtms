@@ -134,12 +134,13 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             st.dataframe(report.iloc[:,:5].round(1),hide_index=True,use_container_width=True)
     with tabs[1]:
         st.caption("沿用当前月份口径及筛选条件；仅统计已完成送仓及还空的有效货柜（含还空版本）。时效单位：天。")
-        sections = [("港后送仓时效月度分析", "港后时效", "实际送仓时间 − 美国卸货港ATA（海港区域）或铁路站ATA（CHI/ATL）", "postport"),
-                    ("平均全程时效（不含还空柜）月度分析", "全程时效", "实际送仓时间 − ATD日期", "delivery")]
+        sections = [("端到端全程时效分析（不含还空）", "全程时效", "实际送仓时间 − ATD日期", "delivery")]
         if include_return:
-            sections += [("平均全程时效（含还空柜）月度分析", "全生命周期时效", "实际还柜日期 − ATD日期", "lifecycle"),
-                         ("港后完整作业时效（含还空柜）月度分析", "港后完整作业时效", "实际还柜日期 − 港口/铁路站ATA", "postport_return"),
-                         ("送仓至还空时效月度分析", "送仓至还空时效", "实际还柜日期 − 实际送仓时间", "return")]
+            sections.append(("端到端全程时效分析（含还空）", "全生命周期时效", "实际还柜日期 − ATD日期", "lifecycle"))
+        sections.append(("港后送仓时效分析", "港后时效", "实际送仓时间 − 美国卸货港ATA（海港区域）或铁路站ATA（CHI/ATL）", "postport"))
+        if include_return:
+            sections += [("港后全程时效分析（含还空）", "港后完整作业时效", "实际还柜日期 − 港口/铁路站ATA", "postport_return"),
+                         ("港后还空时效分析", "送仓至还空时效", "实际还柜日期 − 实际送仓时间", "return")]
         for title, metric, formula, slug in sections:
             st.subheader(title)
             st.caption(formula)
