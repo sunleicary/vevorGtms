@@ -105,7 +105,7 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
     a.metric("有效柜量",f"{len(valid):,}")
     b.metric("平均"+main_metric,f"{valid[main_metric].mean():.1f} 天" if len(valid) else "—")
     c.metric("期间有效记录占比",f"{len(valid)/len(period):.1%}" if len(period) else "—")
-    tabs = st.tabs(["区域总览","月度趋势","分段时效","线路分析","货柜明细"])
+    tabs = st.tabs(["区域总览","月度分析","分段时效","线路分析","货柜明细"])
     report = summary(valid, metrics)
     if include_return:
         for i, name in enumerate(REGIONS + ["美国合计"]):
@@ -133,30 +133,27 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
         else:
             st.dataframe(report.iloc[:,:5].round(1),hide_index=True,use_container_width=True)
     with tabs[1]:
-        st.dataframe(monthly.round(1),use_container_width=True)
-        if len(valid):
-            st.line_chart(monthly)
+        st.caption("沿用当前月份口径及筛选条件；仅统计已完成送仓及还空的有效货柜（含还空版本）。时效单位：天。")
+        sections = [("港后送仓时效月度分析", "港后时效", "实际送仓时间 − 美国卸货港ATA（海港区域）或铁路站ATA（CHI/ATL）", "postport"),
+                    ("平均全程时效（不含还空柜）月度分析", "全程时效", "实际送仓时间 − ATD日期", "delivery")]
         if include_return:
-            for metric in ["全程时效","送仓至还空时效","港后完整作业时效"]:
-                st.caption("月度平均"+metric)
-                extra = valid.pivot_table(index="月份",columns="区域",values=metric,aggfunc="mean").reindex(index=month_index,columns=REGIONS)
-                extra["美国合计"] = valid.groupby("月份")[metric].mean()
-                st.dataframe(extra.round(1),use_container_width=True)
-        st.subheader("月度港后送仓时效分析")
-        st.caption("实际送仓时间 − 美国卸货港ATA（海港区域）或铁路站ATA（CHI/ATL）；沿用当前月份口径和筛选条件，仅统计对应时间有效的货柜。")
-        post = valid.pivot_table(index="月份",columns="区域",values="港后时效",aggfunc="mean").reindex(index=month_index,columns=REGIONS)
-        post["美国合计"] = valid.groupby("月份")["港后时效"].mean()
-        post_counts = valid.groupby(["月份","区域"])["港后时效"].count().unstack().reindex(index=month_index,columns=REGIONS).fillna(0).astype(int)
-        post_counts["美国合计"] = post_counts.sum(axis=1)
-        post.index.name = post_counts.index.name = "月份"
-        st.dataframe(post.round(1),use_container_width=True)
-        if post.notna().any().any():
-            st.line_chart(post)
-        st.caption("港后送仓时效有效柜量")
-        st.dataframe(post_counts,use_container_width=True)
-        st.download_button("导出月度港后送仓时效 CSV",post.round(1).to_csv().encode("utf-8-sig"),"postport_monthly_return.csv" if include_return else "postport_monthly.csv","text/csv")
-        st.caption("各月有效柜量")
-        st.dataframe(counts,use_container_width=True)
+            sections += [("平均全程时效（含还空柜）月度分析", "全生命周期时效", "实际还柜日期 − ATD日期", "lifecycle"),
+                         ("港后完整作业时效（含还空柜）月度分析", "港后完整作业时效", "实际还柜日期 − 港口/铁路站ATA", "postport_return"),
+                         ("送仓至还空时效月度分析", "送仓至还空时效", "实际还柜日期 − 实际送仓时间", "return")]
+        for title, metric, formula, slug in sections:
+            st.subheader(title)
+            st.caption(formula)
+            values = valid.pivot_table(index="月份",columns="区域",values=metric,aggfunc="mean").reindex(index=month_index,columns=REGIONS)
+            values["美国合计"] = valid.groupby("月份")[metric].mean()
+            samples = valid.groupby(["月份","区域"])[metric].count().unstack().reindex(index=month_index,columns=REGIONS).fillna(0).astype(int)
+            samples["美国合计"] = samples.sum(axis=1)
+            values.index.name = samples.index.name = "月份"
+            st.dataframe(values.round(1),use_container_width=True)
+            if values.notna().any().any():
+                st.line_chart(values)
+            with st.expander("查看有效柜量"):
+                st.dataframe(samples,use_container_width=True)
+            st.download_button("导出"+title+" CSV",values.round(1).to_csv().encode("utf-8-sig"),slug+"_monthly.csv","text/csv",key="transit_monthly_"+slug+str(include_return))
     with tabs[2]:
         st.caption("分段仅统计对应实际时间有效的已送仓柜；各段样本量可能不同。铁路到站使用ATA日期。")
         st.dataframe(report.drop(columns=["平均全程时效","中位数","P90"]).round(1),hide_index=True,use_container_width=True)
