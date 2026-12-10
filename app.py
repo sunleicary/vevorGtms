@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-5":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-6":
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -372,9 +372,9 @@ if (~valid_orders).any() or duplicate_orders.any():
 df = df.loc[valid_orders].copy()
 df["排柜单号"] = order_keys.loc[df.index]
 df = df.drop_duplicates(subset=["排柜单号"], keep="last").copy()
-if page in ("端到端国际物流时效分析", "端到端国际物流时效分析-含还空柜"):
+if page == "端到端国际物流时效分析":
     from transit_time import show_transit_time
-    show_transit_time(df, region, is_us_country, include_return=page.endswith("-含还空柜"))
+    show_transit_time(df, region, is_us_country, include_return=True)
     st.stop()
 if page == "全球国际物流运营总览":
     from global_logistics_overview import show_global_logistics
