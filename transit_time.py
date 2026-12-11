@@ -2,6 +2,8 @@ import re
 import pandas as pd
 import streamlit as st
 
+TRANSIT_SCHEMA_VERSION = "2026.12.10-quarterly-1"
+
 REGIONS = ["洛杉矶 LA/LB", "新泽西 NJ", "萨凡纳 SAV", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"]
 CHINA_PORT = re.compile(r"中国|上海|宁波|舟山|深圳|盐田|蛇口|青岛|天津|新港|厦门|广州|南沙|大连|福州|太仓|连云港|汕头|珠海|黄埔|上海港|shanghai|ningbo|zhoushan|shenzhen|yantian|shekou|qingdao|tianjin|xingang|xiamen|guangzhou|nansha|dalian|fuzhou|taicang|lianyungang|shantou|zhuhai|huangpu|china|^CN[ A-Z]{3,4}$", re.I)
 METRICS = ["全程时效", "海运时效", "港铁衔接时效", "港后时效"]
