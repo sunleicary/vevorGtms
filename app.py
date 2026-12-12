@@ -110,10 +110,24 @@ def grid(data, key="default"):
 
 user = login_gate()
 
+def render_sidebar_account():
+    from html import escape
+    username = escape(str(user["username"]))
+    role = escape(str(user["role"]))
+    initial = escape(str(user["username"])[:1].upper() or "U")
+    backend = "Neon PostgreSQL" if is_neon() else "SQLite"
+    with st.container(key="gtms_account_footer"):
+        st.markdown(f'<div class="gtms-account"><div class="gtms-avatar">{initial}</div><div class="gtms-account-text"><strong>{username}</strong><span>{role}</span></div></div>', unsafe_allow_html=True)
+        if st.button("退出登录", key="logout_user", icon=":material/logout:", use_container_width=True):
+            st.session_state.pop("auth_username", None)
+            st.session_state.pop("gtms_active_module", None)
+            st.session_state.pop("sqlite_backup_zip", None)
+            st.session_state.pop("sqlite_backup_filename", None)
+            st.rerun()
+        st.markdown(f'<div class="gtms-version"><span>Version {escape(str(APP_VERSION))}</span><span title="当前配置的数据库类型（非实时健康检查）"><i></i>{backend}</span></div>', unsafe_allow_html=True)
+
 with st.sidebar:
-    st.markdown('<div class="vevor-sidebar-logo">VEVOR®</div>', unsafe_allow_html=True)
-    st.caption(f"{APP_NAME} {APP_VERSION} · " + ("Neon PostgreSQL" if is_neon() else "SQLite"))
-    st.caption(f'{user["username"]} · {user["role"]}')
+    st.markdown('<div class="vevor-sidebar-logo">VEVOR® <b class="gtms-brand-suffix">GTMS</b><span>全球运输管理系统</span></div>', unsafe_allow_html=True)
     # Business domains; labels are kept separate from legacy handlers.
     navigation = auth.MODULES
     allowed_modules = permitted_modules(user)
@@ -132,6 +146,7 @@ with st.sidebar:
     available_modules = [item for group in visible_domains for item in navigation[group] if item in allowed_modules]
     if not available_modules:
         st.warning("当前角色尚未开放业务页面，请联系系统管理员授权。")
+        render_sidebar_account()
         st.stop()
     if st.session_state.get("gtms_active_module") not in available_modules:
         st.session_state["gtms_active_module"] = "港后运营工作台-美国" if "港后运营工作台-美国" in available_modules else available_modules[0]
@@ -178,13 +193,7 @@ with st.sidebar:
         }
         view = st.selectbox("工作台视图", list(workbench_views), key="gtms_workbench_view")
         page = workbench_views[view]
-    st.divider()
-    if st.button("↪ 退出登录", key="logout_user", use_container_width=True):
-        st.session_state.pop("auth_username", None)
-        st.session_state.pop("gtms_active_module", None)
-        st.session_state.pop("sqlite_backup_zip", None)
-        st.session_state.pop("sqlite_backup_filename", None)
-        st.rerun()
+    render_sidebar_account()
 
 # Pages without a migrated backend are visible as planned modules, not fake data forms.
 planned_modules = {
