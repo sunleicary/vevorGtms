@@ -491,17 +491,29 @@ with st.sidebar:
     if st.session_state.get("gtms_filter_supplier") not in supplier_choices:
         st.session_state["gtms_filter_supplier"] = supplier_choices[0]
     selected_supplier = st.selectbox("港后拖车商", supplier_choices, key="gtms_filter_supplier")
-    eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_filter_eta_enabled")
-    eta_range = None
-    if eta_enabled:
+    if module != "港后运营工作台-美国":
+        eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_filter_eta_enabled")
+        eta_range = None
+        if eta_enabled:
+            today_filter = date.today()
+            if page in ARRIVAL_PAGES:
+                default_eta_range = default_arrival_eta_range(today_filter)
+                eta_range_key = "gtms_arrival_eta_range_"+country_scope.lower()
+            else:
+                default_eta_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
+                eta_range_key = "gtms_filter_eta_range"
+            eta_range = st.date_input("ETA范围（含起止日）", value=default_eta_range, key=eta_range_key)
+
+if module == "港后运营工作台-美国":
+    date_col, toggle_col = st.columns([3, 1])
+    with toggle_col:
+        eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_us_workbench_eta_enabled")
+    with date_col:
         today_filter = date.today()
-        if page in ARRIVAL_PAGES:
-            default_eta_range = default_arrival_eta_range(today_filter)
-            eta_range_key = "gtms_arrival_eta_range_"+country_scope.lower()
-        else:
-            default_eta_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
-            eta_range_key = "gtms_filter_eta_range"
-        eta_range = st.date_input("ETA范围（含起止日）", value=default_eta_range, key=eta_range_key)
+        eta_range = st.date_input("统计日期范围（ETA，含起止日）",
+            value=(today_filter - timedelta(days=14), today_filter + timedelta(days=14)),
+            key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
+    st.caption("统计日期：ETA日期 → 目的港预计卸柜时间 → ETA（计算）。")
 # Apply geographic scope first, then supplier and inclusive ETA.
 df = scope.copy()
 if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
