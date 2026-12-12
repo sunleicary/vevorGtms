@@ -330,6 +330,12 @@ if page == "数据管理":
             with st.spinner("正在导入并校验数据..."):
                 load(path)
                 read_db.clear()
+                from warehouses import read_master as warehouse_cache
+                from shipping_lines import read_master as shipping_cache
+                from customs_brokers import read_master as broker_cache
+                from drayage_master import read_master as drayage_cache
+                for cached in (warehouse_cache, shipping_cache, broker_cache, drayage_cache):
+                    cached.clear()
             st.success("导入成功，报表已可使用。请在左侧切换到运营总览。")
             st.rerun()
         except Exception as exc:
@@ -960,6 +966,12 @@ else:
             with st.spinner("正在导入..."):
                 load(path)
                 read_db.clear()
+                from warehouses import read_master as warehouse_cache
+                from shipping_lines import read_master as shipping_cache
+                from customs_brokers import read_master as broker_cache
+                from drayage_master import read_master as drayage_cache
+                for cached in (warehouse_cache, shipping_cache, broker_cache, drayage_cache):
+                    cached.clear()
             st.success("导入完成，请刷新页面")
         finally:
             os.unlink(path)
