@@ -60,9 +60,8 @@ def initialize(conn):
             conn.execute("UPDATE gtms_shipping_line_sources SET record_count=0 WHERE source_name=?",(source["source_name"],))
     return added,len(rows)
 
-def show_shipping_lines(user, db):
-    st.title("船司管理")
-    st.caption("基于业务数据字段「船公司」自动初始化；使用整数 carrier_id。名称未核实前不自动合并不同拼写。")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_master(db):
     with db_connect(db) as conn:
         added,source_count=initialize(conn)
         lines=[dict(r) for r in conn.execute("""SELECT l.*,
@@ -71,6 +70,12 @@ def show_shipping_lines(user, db):
         sources=[dict(r) for r in conn.execute("""SELECT s.source_name,s.carrier_id,l.carrier_name,s.record_count
             FROM gtms_shipping_line_sources s JOIN gtms_shipping_lines l ON l.carrier_id=s.carrier_id
             ORDER BY s.record_count DESC,s.source_name""").fetchall()]
+    return added,source_count,lines,sources
+
+def show_shipping_lines(user, db):
+    st.title("船司管理")
+    st.caption("基于业务数据字段「船公司」自动初始化；使用整数 carrier_id。名称未核实前不自动合并不同拼写。")
+    added,source_count,lines,sources = read_master(db)
     a,b,c=st.columns(3)
     a.metric("船司主数据",len(lines))
     b.metric("业务原始名称",source_count)
@@ -109,6 +114,7 @@ def show_shipping_lines(user, db):
             else:
                 conn.execute("UPDATE gtms_shipping_lines SET carrier_name=?,carrier_code=?,aliases=?,enabled=?,notes=? WHERE carrier_id=?",(name,code.strip().upper(),aliases.strip(),int(enabled),notes.strip(),int(choice)))
         st.success("保存成功")
+        read_master.clear()
         st.rerun()
 
     st.divider()
@@ -131,4 +137,5 @@ def show_shipping_lines(user, db):
                 return
             conn.execute("DELETE FROM gtms_shipping_lines WHERE carrier_id=?",(int(delete_key),))
         st.success("删除成功")
+        read_master.clear()
         st.rerun()
