@@ -66,7 +66,7 @@ show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
 show_ai_fee_review = intelligent_operations.show_ai_fee_review
 show_supplier_pickup_performance = intelligent_operations.show_supplier_pickup_performance
 
-APP_VERSION = "5.0"
+APP_VERSION = "5.1"
 APP_NAME = "VevorGTMS"
 st.set_page_config(page_title=f"司顺国际物流港后运营工作台 · {APP_NAME} {APP_VERSION}", page_icon="🚢", layout="wide")
 apply_theme()
@@ -113,7 +113,7 @@ user = login_gate()
 
 with st.sidebar:
     st.markdown('<div class="vevor-sidebar-logo">VEVOR®</div>', unsafe_allow_html=True)
-    st.caption(f"{APP_NAME} {APP_VERSION} · SQLite")
+    st.caption(f"{APP_NAME} {APP_VERSION} · " + ("Neon PostgreSQL" if is_neon() else "SQLite"))
     st.caption(f'{user["username"]} · {user["role"]}')
     # Business domains; labels are kept separate from legacy handlers.
     navigation = auth.MODULES
@@ -306,13 +306,16 @@ if page == "数据管理":
         st.error("权限不足：仅管理员可访问数据管理及上传业务数据。")
         st.stop()
     st.subheader("业务数据管理")
-    st.warning("当前使用 SQLite：Streamlit Cloud 实例本地文件不保证持久保存，重启或重新部署后可能丢失。请定期从「系统数据备份」下载备份。")
+    if is_neon():
+        st.info("当前使用 Neon PostgreSQL。导入将替换海柜业务表，请先备份。")
+    else:
+        st.warning("当前使用 SQLite：Streamlit Cloud 实例本地文件不保证持久保存，重启或重新部署后可能丢失。请定期从「系统数据备份」下载备份。")
     if not is_neon() and not os.path.exists(DB):
         st.info("尚未导入业务数据。请先上传源文件。")
     else:
         with db_connect(DB) as conn:
             has_containers = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='containers'"
+                ("SELECT 1 FROM information_schema.tables WHERE table_schema=\'public\' AND table_name=\'containers\'" if is_neon() else "SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'containers\'")
             ).fetchone()
             if has_containers:
                 st.metric("当前数据库记录数", conn.execute("SELECT COUNT(*) FROM containers").fetchone()[0])
@@ -339,7 +342,7 @@ CAPACITY_PAGE = "美国港后供应商计划与执行管理"
 if page == CAPACITY_PAGE:
     with db_connect(DB) as conn:
         has_containers = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='containers'"
+            ("SELECT 1 FROM information_schema.tables WHERE table_schema=\'public\' AND table_name=\'containers\'" if is_neon() else "SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'containers\'")
         ).fetchone()
     if has_containers:
         data = read_db("neon" if is_neon() else os.path.getmtime(DB))
@@ -357,7 +360,7 @@ if not is_neon():
     if os.path.exists(DB):
         with db_connect(DB) as conn:
             has_containers = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='containers'"
+                ("SELECT 1 FROM information_schema.tables WHERE table_schema=\'public\' AND table_name=\'containers\'" if is_neon() else "SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'containers\'")
             ).fetchone()
     if not has_containers:
         st.warning("当前 SQLite 尚无业务数据库。请管理员进入「业务数据导入管理」上传原始业务数据。")
