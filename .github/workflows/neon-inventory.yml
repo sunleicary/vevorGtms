@@ -1,6 +1,10 @@
 name: Neon database inventory
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/neon-inventory.yml'
 permissions:
   contents: read
 jobs:
