@@ -8,7 +8,7 @@ def show_container_detail(data):
     st.markdown('<div style="font-size:20px;font-weight:700;line-height:1.4">港后货柜详情</div>',unsafe_allow_html=True)
     st.caption("逐柜查看 · 基于已导入业务数据，非实时码头/GPS状态")
     if data.empty:
-        st.info("当前筛选条件下没有货柜。请调整左侧区域、拖车商或 ETA 范围。")
+        st.info("当前数据库没有可查询的货柜记录。")
         return
     search = st.text_input("搜索箱号 / 排柜单号 / 提单号 / 船名", key="detail_search")
     matched = data
@@ -35,12 +35,12 @@ def show_container_detail(data):
         st.rerun()
     options = list(range(len(matched)))
     chosen = c.selectbox("选择货柜", options, index=position,
-        format_func=lambda i: f"{i+1}. {matched.iloc[i].get('柜号显示','') or matched.iloc[i].get('排柜单号','')}",
+        format_func=lambda i: f"{i+1}. {matched.iloc[i].get('柜号显示','')} · {matched.iloc[i].get('排柜单号','')} · {matched.iloc[i].get('目的仓国家','')}",
         key=f"detail_select_{search}_{position}")
     if chosen != position:
         st.session_state.detail_position = chosen
         st.rerun()
-    d.caption(f"第 {position+1:,} / {len(matched):,} 柜（当前筛选结果）")
+    d.caption(f"第 {position+1:,} / {len(matched):,} 柜（当前搜索结果）")
     row = matched.iloc[position]
     def val(field):
         v = row.get(field, "")
