@@ -36,12 +36,17 @@ def _init(conn):
         enabled INTEGER NOT NULL DEFAULT 1
     )""")
 
-def show_contract_rates(user,db):
-    st.title("港后拖车行合同管理 · 线路报价")
-    st.caption("以中标结果表建立供应商×线路报价台账；保留所有附加费原始字段，不自动推定合同生效期。")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_rates(db):
     with db_connect(db) as conn:
         _init(conn)
         rates=[dict(r) for r in conn.execute("SELECT * FROM gtms_postport_contract_rates ORDER BY region,supplier_name,lane_name").fetchall()]
+    return rates
+
+def show_contract_rates(user,db):
+    st.title("港后拖车行合同管理 · 线路报价")
+    st.caption("以中标结果表建立供应商×线路报价台账；保留所有附加费原始字段，不自动推定合同生效期。")
+    rates = read_rates(db)
     if is_admin(user):
         with st.expander("导入中标结果 Excel / 更新合同报价",expanded=not rates):
             uploaded=st.file_uploader("上传美国港后拖车中标结果 .xlsx",type=["xlsx"],key="contract_tariff_upload")
@@ -75,6 +80,7 @@ def show_contract_rates(user,db):
                                      value("卡车拖车费"),json.dumps(extras,ensure_ascii=False,default=str),
                                      value("备注"),uploaded.name,stamp,user.get("username","")))
                         st.success(f"已导入/更新 {len(frame)} 条线路报价。")
+                        read_rates.clear()
                         st.rerun()
                 except Exception as exc:
                     st.error(f"报价文件解析或导入失败：{exc}")
@@ -131,6 +137,7 @@ def show_contract_rates(user,db):
                         effective_to=?,enabled=?,updated_by=? WHERE rate_key=?""",
                         (rate.strip(),start.strip(),end.strip(),int(enabled),user.get("username",""),chosen))
                 st.success("报价已更新")
+                read_rates.clear()
                 st.rerun()
             except ValueError as exc:
                 st.error(f"报价或日期格式不正确：{exc}")
