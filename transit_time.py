@@ -2,7 +2,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-TRANSIT_SCHEMA_VERSION = "2026.12.10-quarterly-2"
+TRANSIT_SCHEMA_VERSION = "2026.12.11-dashboard-1"
 
 REGIONS = ["洛杉矶 LA/LB", "新泽西 NJ", "萨凡纳 SAV", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"]
 CHINA_PORT = re.compile(r"中国|上海|宁波|舟山|深圳|盐田|蛇口|青岛|天津|新港|厦门|广州|南沙|大连|福州|太仓|连云港|汕头|珠海|黄埔|上海港|shanghai|ningbo|zhoushan|shenzhen|yantian|shekou|qingdao|tianjin|xingang|xiamen|guangzhou|nansha|dalian|fuzhou|taicang|lianyungang|shantou|zhuhai|huangpu|china|^CN[ A-Z]{3,4}$", re.I)
@@ -76,6 +76,7 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             z[m] = z[m].where(z[m].ge(0))
         st.caption("仅统计已送仓且已还空的有效货柜；日期型还柜记录与送仓同日时，送仓至还空按0天计。")
     st.caption(f"六区业务记录 {len(z):,}；美国其他或未识别区域 {unknown:,}（不纳入六区合计）。")
+    st.markdown("#### 分析范围与筛选")
     scope = st.radio("起运港范围", ["已识别中国起运港","全部起运港（含未识别）"], horizontal=True)
     st.caption(f"未识别为中国起运港：{int((~z['中国起运港已识别']).sum()):,} 柜。识别基于始发港口名称及常见中国港口代码。")
     if scope == "已识别中国起运港":
@@ -94,19 +95,33 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
     if start > end:
         st.warning("开始月份不得晚于结束月份。")
         return
-    for f in ["始发港口","船公司","港后拖车行","实际送货仓"]:
-        if f in z:
-            options = sorted(z[f].dropna().astype(str).unique())
-            chosen = st.multiselect(f, [v for v in options if v.strip()], key="transit_"+str(include_return)+f)
-            if chosen:
-                z = z.loc[z[f].astype(str).isin(chosen)]
+    with st.expander("高级筛选 · 起运港 / 船司 / 拖车商 / 海外仓"):
+        filter_cols = st.columns(2)
+        for i, f in enumerate(["始发港口","船公司","港后拖车行","实际送货仓"]):
+            if f in z:
+                options = sorted(z[f].dropna().astype(str).unique())
+                chosen = filter_cols[i % 2].multiselect(f, [v for v in options if v.strip()], key="transit_"+str(include_return)+f)
+                if chosen:
+                    z = z.loc[z[f].astype(str).isin(chosen)]
     period = z.loc[z["月份"].between(start,end)].copy()
     valid = period.loc[period["数据状态"].eq("有效")].copy()
     st.caption(f"当前筛选范围日期缺失（无法归月）：{int(z['月份'].isna().sum()):,} 柜；期间无效或未完成：{len(period)-len(valid):,} 柜。")
-    a,b,c = st.columns(3)
-    a.metric("有效柜量",f"{len(valid):,}")
-    b.metric("平均"+main_metric,f"{valid[main_metric].mean():.1f} 天" if len(valid) else "—")
-    c.metric("期间有效记录占比",f"{len(valid)/len(period):.1%}" if len(period) else "—")
+    st.markdown("#### 核心运营指标")
+    st.caption(f"{start} — {end}  |  {basis}  |  美国六区")
+    cards = [("有效柜量", f"{len(valid):,}", "柜"),
+             ("全程时效（不含还空）", valid["全程时效"].mean(), "天")]
+    if include_return:
+        cards += [("全程时效（含还空）", valid[main_metric].mean(), "天")]
+    cards += [("港后送仓时效", valid["港后时效"].mean(), "天")]
+    if include_return:
+        cards += [("港后全程（含还空）", valid["港后完整作业时效"].mean(), "天")]
+    cards += [("有效记录占比", f"{len(valid)/len(period):.1%}" if len(period) else "—", "期间记录")]
+    for col, (label, value, unit) in zip(st.columns(len(cards)), cards):
+        with col:
+            with st.container(border=True):
+                st.metric(label, value if isinstance(value,str) else (f"{value:.1f}" if pd.notna(value) else "—"))
+                st.caption(unit)
+    st.divider()
     tabs = st.tabs(["区域总览","月度分析","季度分析","分段时效","线路分析","货柜明细"])
     report = summary(valid, metrics)
     if include_return:
@@ -121,6 +136,18 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
     counts["美国合计"] = counts.sum(axis=1)
     monthly.index.name = counts.index.name = "月份"
     with tabs[0]:
+        st.markdown("#### 美国六区运营表现")
+        left,right=st.columns(2)
+        regional=report.loc[report["区域"].isin(REGIONS)].set_index("区域")
+        with left:
+            with st.container(border=True):
+                st.markdown("**各区域有效柜量（柜）**")
+                st.bar_chart(regional["有效柜量"], color="#3578B8")
+        with right:
+            with st.container(border=True):
+                st.markdown("**各区域平均港后送仓时效（天）**")
+                st.bar_chart(regional["平均港后时效"], color="#159A91")
+        st.markdown("#### 区域时效汇总")
         if include_return:
             columns = {
                 "区域": "区域",
@@ -151,9 +178,9 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             samples = valid.groupby(["月份","区域"])[metric].count().unstack().reindex(index=month_index,columns=REGIONS).fillna(0).astype(int)
             samples["美国合计"] = samples.sum(axis=1)
             values.index.name = samples.index.name = "月份"
-            st.dataframe(values.round(1),use_container_width=True)
             if values.notna().any().any():
-                st.line_chart(values)
+                st.line_chart(values, height=280)
+            st.dataframe(values.round(1),use_container_width=True)
             with st.expander("查看有效柜量"):
                 st.dataframe(samples,use_container_width=True)
             st.download_button("导出"+title+" CSV",values.round(1).to_csv().encode("utf-8-sig"),slug+"_monthly.csv","text/csv",key="transit_monthly_"+slug+str(include_return))
@@ -174,10 +201,10 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             values["美国合计（有效柜量）"] = grouped.count().reindex(quarter_index, fill_value=0).astype(int)
             values["美国合计（累计柜·天）"] = grouped.sum(min_count=1)
             values.index.name = "季度"
-            st.dataframe(values.round(1), use_container_width=True)
             trend = values[REGIONS+["美国合计（平均天数）"]]
             if trend.notna().any().any():
-                st.line_chart(trend)
+                st.line_chart(trend, height=280)
+            st.dataframe(values.round(1), use_container_width=True)
             st.download_button("导出"+title+"季度"+"汇总 CSV", values.round(1).to_csv().encode("utf-8-sig"), slug+"_"+"quarterly"+"_summary.csv", "text/csv", key="transit_summary_"+slug+"季度"+str(include_return))
     with tabs[3]:
         st.caption("分段仅统计对应实际时间有效的已送仓柜；各段样本量可能不同。铁路到站使用ATA日期。")
