@@ -198,7 +198,7 @@ with st.sidebar:
         "数据库连接状态管理": "数据库连接状态",
     }
     page = page_aliases.get(module, module)
-    if module == "港后运营工作台-美国":
+    if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
         # Preserve all existing reporting functions inside the operations workbench.
         workbench_views = {
             "运营总览": "运营总览",
@@ -209,7 +209,10 @@ with st.sidebar:
             "拖车商分析": "拖车商分析",
             "港后供应商KPI考核": "港后供应商KPI考核",
         }
-        view = st.selectbox("工作台视图", list(workbench_views), key="gtms_workbench_view")
+        if module.endswith("非美国"):
+            workbench_views["非美国港后供应商总览"] = workbench_views.pop("全美港后供应商总览")
+            workbench_views.pop("港后供应商KPI考核")
+        view = st.selectbox("工作台视图", list(workbench_views), key="gtms_workbench_view_"+module)
         page = workbench_views[view]
     render_sidebar_account()
 
@@ -437,7 +440,7 @@ if page == "🧠 智能运营中心｜LFD预警与催办":
         reload_lfd(intelligent_operations)
     intelligent_operations.show_intelligent_lfd(df.loc[df["目的仓国家"].map(is_us_country)].copy())
     st.stop()
-if page == "运营总览":
+if page == "运营总览" and module == "港后运营工作台-美国":
     workbench_actual = capacity_execution(DB, df.loc[df["目的仓国家"].map(is_us_country)])
 # Shared sidebar filters for operational reports. Always use post-port supplier field.
 # The date range is inclusive; missing/invalid ETA is excluded only when a range is enabled.
@@ -498,7 +501,7 @@ with st.sidebar:
     if st.session_state.get("gtms_filter_supplier") not in supplier_choices:
         st.session_state["gtms_filter_supplier"] = supplier_choices[0]
     selected_supplier = st.selectbox("港后拖车商", supplier_choices, key="gtms_filter_supplier")
-    if module != "港后运营工作台-美国":
+    if module not in ("港后运营工作台-美国", "港后运营工作台-非美国"):
         eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_filter_eta_enabled")
         eta_range = None
         if eta_enabled:
@@ -511,15 +514,17 @@ with st.sidebar:
                 eta_range_key = "gtms_filter_eta_range"
             eta_range = st.date_input("ETA范围（含起止日）", value=default_eta_range, key=eta_range_key)
 
-if module == "港后运营工作台-美国":
+if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
+    non_us_workbench = module.endswith("非美国")
     today_filter = date.today()
+    eta_prefix = "gtms_non_us_workbench" if non_us_workbench else "gtms_us_workbench"
+    overview_names = [None] + (sorted(scope["运营区域选项"].dropna().unique().tolist()) if non_us_workbench else ["新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"])
     nav_col, date_col = st.columns([7, 3], vertical_alignment="center")
     with nav_col:
         if page == "运营总览":
-            overview_region_index = st.radio("运营区域视图", list(range(7)),
-                format_func=lambda i: ["全美总览", "新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB",
-                    "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"][i],
-                horizontal=True, label_visibility="collapsed", key="gtms_overview_region")
+            overview_region_index = st.radio("运营区域视图", list(range(len(overview_names))),
+                format_func=lambda i: overview_names[i] or ("非美国总览" if non_us_workbench else "全美总览"),
+                horizontal=True, label_visibility="collapsed", key="gtms_overview_region_"+module)
     with date_col:
         with st.container(key="gtms_eta_toolbar"):
             st.markdown("""<style>
@@ -538,25 +543,25 @@ if module == "港后运营工作台-美国":
             }
             </style>""", unsafe_allow_html=True)
             default_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
-            current_range = st.session_state.get("gtms_us_workbench_eta_range", default_range)
-            current_enabled = st.session_state.get("gtms_us_workbench_eta_enabled", True)
+            current_range = st.session_state.get(eta_prefix+"_eta_range", default_range)
+            current_enabled = st.session_state.get(eta_prefix+"_eta_enabled", True)
             date_label = ("ETA  ·  " + current_range[0].strftime("%Y/%m/%d") + " – " +
                           current_range[1].strftime("%Y/%m/%d")) if current_enabled and len(current_range) == 2 else (
                           "ETA · 请选择日期" if current_enabled else "ETA · 全部日期")
             with st.popover(date_label, icon=":material/calendar_month:", use_container_width=True):
                 st.markdown("**统计周期**")
                 def set_eta_period(days_before, days_after):
-                    st.session_state["gtms_us_workbench_eta_enabled"] = True
-                    st.session_state["gtms_us_workbench_eta_range"] = (
+                    st.session_state[eta_prefix+"_eta_enabled"] = True
+                    st.session_state[eta_prefix+"_eta_range"] = (
                         today_filter - timedelta(days=days_before),
                         today_filter + timedelta(days=days_after))
                 p1, p2 = st.columns(2)
                 p1.button("前后14天", key="eta_reset_14", on_click=set_eta_period, args=(14,14), use_container_width=True)
                 p2.button("最近30天", key="eta_recent_30", on_click=set_eta_period, args=(29,0), use_container_width=True)
-                eta_enabled = st.checkbox("启用日期筛选", value=True, key="gtms_us_workbench_eta_enabled")
+                eta_enabled = st.checkbox("启用日期筛选", value=True, key=eta_prefix+"_eta_enabled")
                 eta_range = st.date_input("自定义日期范围",
                     value=default_range, format="YYYY/MM/DD",
-                    key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
+                    key=eta_prefix+"_eta_range", disabled=not eta_enabled)
                 st.caption("含起止日 · ETA日期 → 预计卸柜 → ETA（计算）")
 # Apply geographic scope first, then supplier and inclusive ETA.
 df = scope.copy()
@@ -593,16 +598,17 @@ if page == "港后拖车商DO分配":
     show_do_assignment(user, DB, df)
     st.stop()
 
-if module == "港后运营工作台-非美国":
-    show_global_overview(df.loc[~df["目的仓国家"].map(is_us_country)].copy(), non_us=True)
-    st.stop()
 
 if page == "全球港后运营总览":
     show_global_overview(df)
     st.stop()
 
 # Existing US operations pages must not include newly imported non-US records.
-df = df[df["目的仓国家"].map(is_us_country)].copy()
+if module == "港后运营工作台-非美国":
+    df = df.loc[~df["目的仓国家"].map(is_us_country)].copy()
+    df["区域"] = df["运营区域选项"]
+else:
+    df = df[df["目的仓国家"].map(is_us_country)].copy()
 
 # Report on US post-port records with the explicit sidebar filters applied.
 q = df.copy()
@@ -624,17 +630,22 @@ elif page == "🧠 智能运营中心｜AI异常费用审核":
 elif page == "港后供应商KPI考核":
     show_monthly_supplier_entry(df, user)
 elif page == "全美港后供应商总览":
-    show_supplier_overview(df, grid)
+    if module == "港后运营工作台-非美国":
+        import supplier_overview
+        reload(supplier_overview)
+        supplier_overview.show_supplier_overview(df, grid, non_us=True)
+    else:
+        show_supplier_overview(df, grid)
 elif page == "运营总览":
-    names = [None, "新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"]
+    names = overview_names
     for i, name in enumerate(names):
         if i != overview_region_index:
             continue
         with st.container():
             z = q if name is None else q[q["区域"] == name]
-            st.subheader(name or "美国港后运营总览")
+            st.subheader(name or ("非美国港后运营总览" if non_us_workbench else "美国港后运营总览"))
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
-            if code:
+            if code and not non_us_workbench:
                 show_workbench_capacity(DB, today.strftime("%Y-%m"), code, workbench_actual)
             arrived = z["ATA日期_dt"].dt.normalize().le(today)
             discharged = pd.to_datetime(z["目的港/站卸柜日期"], errors="coerce", format="mixed").dt.normalize().le(today)
@@ -907,7 +918,7 @@ elif page == "货柜查询":
     st.caption(f"符合条件 {len(q):,} 条")
     grid(q, key="container_search")
 elif page == "LFD预警":
-    st.title("🚨 全美 LFD 风险监控中心")
+    st.title("🚨 非美国 LFD 风险监控中心" if module.endswith("非美国") else "🚨 全美 LFD 风险监控中心")
     st.caption("统计基于已上传业务数据，不代表实时码头状态；区域、港后供应商及 ETA 范围受左侧筛选控制。")
     st.info("「已过LFD待核实」表示 LFD 已过且尚无实际提箱时间记录，需人工确认；"
             "「历史超期提箱」表示记录的实际提箱日期晚于 LFD。两者分别统计，不重复计算。")
@@ -957,7 +968,7 @@ elif page == "LFD预警":
             horizontal=True, height=max(280, len(region_risks) * 48))
     st.download_button("导出各区域LFD风险汇总 CSV",
         region_risks.to_csv(index=False).encode("utf-8-sig"),
-        file_name="全美区域LFD风险汇总.csv", mime="text/csv", key="lfd_region_export")
+        file_name=("非美国" if module.endswith("非美国") else "全美")+"区域LFD风险汇总.csv", mime="text/csv", key="lfd_region_export")
 
     st.markdown("### 🔎 区域及港后供应商风险追踪")
     r1, r2, r3 = st.columns([1.1, 1.4, 1.3])
