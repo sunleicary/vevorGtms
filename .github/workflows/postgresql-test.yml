@@ -35,8 +35,15 @@ jobs:
               print('Checking DNS', flush=True)
               socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
               print('DNS passed; checking TCP')
-              with socket.create_connection((host, port), timeout=10):
-                  print('TCP passed; checking PostgreSQL authentication and TLS')
+              with socket.create_connection((host, port), timeout=10) as sock:
+                  print('TCP passed; checking PostgreSQL SSL negotiation', flush=True)
+                  sock.sendall(b'\x00\x00\x00\x08\x04\xd2\x16\x2f')
+                  reply = sock.recv(1)
+                  status = {b'S':'SSL supported',b'N':'SSL not supported',b'': 'No response / endpoint closed'}.get(reply,'Unexpected SSL response')
+                  print('PostgreSQL SSL negotiation:', status, flush=True)
+                  if reply != b'S':
+                      raise ConnectionError('PostgreSQL endpoint did not accept SSLRequest')
+              print('Checking PostgreSQL authentication and TLS', flush=True)
               start = time.monotonic()
               with psycopg.connect(url, connect_timeout=15) as conn:
                   conn.read_only = True
