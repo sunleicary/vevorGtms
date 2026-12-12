@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import sqlite3
 import streamlit as st
-from db_backend import connect, is_neon
+from db_backend import connect, is_neon, resource_stats
 
 TABLES = ("containers", "kpi_raw_rows_v2", "kpi_batches_v2", "users",
           "kpi_pickup_timeliness", "kpi_delivery_punctuality",
@@ -22,6 +22,12 @@ def show_database_status(user, sqlite_path):
     st.caption("实时只读检测当前应用使用的数据库；不修改业务数据，不展示连接字符串或密码。")
     if st.button("刷新数据库状态", key="refresh_database_status"):
         st.rerun()
+    stats = resource_stats()
+    st.caption('应用进程累计统计（不等于 Neon CU-hours；重启归零）')
+    a,b,c = st.columns(3)
+    a.metric('连接池借用次数', stats['checkouts'])
+    b.metric('SQL调用次数', stats['sql_calls'])
+    c.metric('SQL执行累计秒数', round(stats['sql_seconds'], 2))
     neon = is_neon()
     st.metric("应用数据库后端", "Neon PostgreSQL" if neon else "SQLite")
     try:
@@ -37,6 +43,9 @@ def show_database_status(user, sqlite_path):
             counts = {}
             for table in TABLES if neon else TABLES[:1]:
                 try:
+                    if neon and not conn.execute('SELECT to_regclass(?)', ('public.'+table,)).fetchone()[0]:
+                        counts[table] = None
+                        continue
                     counts[table] = int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
                 except Exception:
                     counts[table] = None
