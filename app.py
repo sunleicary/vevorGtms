@@ -449,9 +449,7 @@ if page == "货柜详情":
     q.loc[lfd.notna() & pickup.notna() & (pickup.dt.normalize() <= lfd.dt.normalize()), "风险"] = "已按LFD提箱"
     q["柜号显示"] = q["箱号"].replace("", pd.NA).fillna(q["排柜单号"])
     
-    st.caption(f"查询范围：全球全部已导入历史货柜 · {len(q):,} 柜 · 不受运营区域、供应商或 ETA 筛选限制")
-    show_container_detail(q)
-    st.stop()
+    detail_all = q
 if page == "🧠 智能运营中心｜LFD预警与催办":
     import intelligent_operations
     if getattr(intelligent_operations, "LFD_SCHEMA_VERSION", None) != 2:
@@ -558,6 +556,25 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
         else:
             date_label = "ETA · 请选择完整日期范围"
         st.caption(date_label)
+if page == "货柜详情":
+    # Standalone detail defaults to all countries; workbench entries retain their geographic scope.
+    default_rows = detail_all.loc[detail_all.index.isin(scope.index)].copy() if module in ("港后运营工作台-美国", "港后运营工作台-非美国") else detail_all.copy()
+    if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
+        default_rows = default_rows.loc[default_rows["港后拖车行"].fillna("").astype(str).str.strip().eq(selected_supplier)]
+    period_label = "全部日期"
+    if eta_enabled:
+        if eta_range is None or len(eta_range) != 2:
+            default_rows = default_rows.iloc[0:0]
+            period_label = "请选择完整ETA日期范围"
+        else:
+            default_rows = default_rows.loc[default_rows["统计日期_dt"].dt.date.between(*eta_range)]
+            period_label = f"{eta_range[0]:%Y/%m/%d} – {eta_range[1]:%Y/%m/%d}"
+    import container_detail
+    if getattr(container_detail, "DETAIL_SCHEMA_VERSION", 0) != 3:
+        reload(container_detail)
+    container_detail.show_container_detail(detail_all, default_rows=default_rows, period_label=period_label, context=module)
+    st.stop()
+
 # Apply geographic scope first, then supplier and inclusive ETA.
 df = scope.copy()
 if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
