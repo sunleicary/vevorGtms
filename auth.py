@@ -236,7 +236,7 @@ def login_gate():
     </style>""", unsafe_allow_html=True)
     with st.form("user_login", clear_on_submit=True):
         st.markdown('<div class="gtms-login-brand">VEVOR®</div><div class="gtms-login-title">全球运输管理系统</div><div class="gtms-login-sub">Global Transportation Management System</div>', unsafe_allow_html=True)
-        username = st.text_input("用户名", value="")
+        username = st.text_input("用户名", value="admin")
         password = st.text_input("密码", type="password")
         submitted = st.form_submit_button("登录工作台", type="primary", use_container_width=True)
     if submitted:
