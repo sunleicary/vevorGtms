@@ -65,7 +65,7 @@ class PgCursor:
 @lru_cache(maxsize=1)
 def _pool(url):
     return ConnectionPool(conninfo=url, min_size=0, max_size=5, timeout=20,
-                          max_idle=120, max_lifetime=1800, open=True,
+                          max_idle=30, max_lifetime=1800, open=True,
                           kwargs={'connect_timeout': 15}, check=ConnectionPool.check_connection)
 
 class PgConnection:
@@ -107,7 +107,7 @@ def connect(sqlite_path, timeout=30):
             raise ValueError("Expected Neon database endpoint")
         pool = _pool(url)
         return PgConnection(pool.getconn(timeout=20), pool)
-    raise RuntimeError("DATABASE_URL is required for VevorGTMS 5.1; SQLite fallback disabled")
+    raise RuntimeError("DATABASE_URL is required for VevorGTMS 5.3; SQLite fallback disabled")
 
 def read_sql(query, conn, params=None):
     import pandas as pd
