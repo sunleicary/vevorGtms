@@ -27,7 +27,12 @@ jobs:
           try:
               cfg = conninfo_to_dict(url)
               host, port = cfg.get('host'), int(cfg.get('port', 5432))
-              print('Checking DNS')
+              provider = 'Neon' if host and host.endswith('.neon.tech') else ('TiDB Cloud' if host and host.endswith('.tidbcloud.com') else 'Other/unknown')
+              print('Configured database provider:', provider, flush=True)
+              print('Configured sslmode:', cfg.get('sslmode','not specified'), flush=True)
+              if provider != 'Neon':
+                  raise ValueError('DATABASE_URL does not point to Neon. Update the GitHub Actions repository secret to the Neon connection string.')
+              print('Checking DNS', flush=True)
               socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
               print('DNS passed; checking TCP')
               with socket.create_connection((host, port), timeout=10):
@@ -49,6 +54,13 @@ jobs:
               msg = str(exc).lower()
               categories = {"password authentication failed":"Authentication rejected", "no pg_hba":"Access rule rejected", "certificate":"TLS certificate error", "ssl":"TLS error", "timeout":"Connection timeout", "timed out":"Connection timeout", "refused":"Connection refused", "does not exist":"Database or role missing", "translate host":"DNS resolution failed", "network is unreachable":"Network unreachable", "invalid connection":"Invalid connection configuration"}
               reason = next((v for k,v in categories.items() if k in msg), "Unclassified connection error")
-              print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None), "Reason:", reason)
+              if "Unclassified" in reason:
+                  if any(k in msg for k in ("server closed", "connection closed", "connection is bad", "unexpectedly", "eof")):
+                      reason = "Server terminated PostgreSQL handshake"
+                  elif "hostname" in msg:
+                      reason = "Hostname/TLS mismatch"
+                  elif "authentication" in msg or "password" in msg:
+                      reason = "Authentication failure"
+              print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None), "Reason:", reason, flush=True)
               raise SystemExit(1) from None
           PY
