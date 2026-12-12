@@ -142,14 +142,20 @@ def plan_issues(demands, rules):
     return errors, []
 
 
-def plan_connection(db):
-    conn = connect(db)
-    conn.execute("""CREATE TABLE IF NOT EXISTS gtms_us_monthly_capacity (
+@st.cache_resource(show_spinner=False)
+def initialize_plan(db):
+    with connect(db) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS gtms_us_monthly_capacity (
         month TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
         payload TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY (month, revision)
     )""")
-    return conn
+    return True
+
+
+def plan_connection(db):
+    initialize_plan(db)
+    return connect(db)
 
 
 @st.cache_data(ttl=7200, show_spinner=False)
