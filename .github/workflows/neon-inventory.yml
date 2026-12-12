@@ -1,0 +1,42 @@
+name: Neon database inventory
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install PostgreSQL driver
+        run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
+      - name: Inspect schema and row counts read-only
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, psycopg
+          from psycopg import sql
+          from psycopg.conninfo import conninfo_to_dict
+          try:
+              url = os.environ["DATABASE_URL"]
+              cfg = conninfo_to_dict(url)
+              if not cfg.get("host","").endswith(".neon.tech"):
+                  raise ValueError("Not Neon")
+              with psycopg.connect(url, connect_timeout=15) as conn:
+                  conn.read_only = True
+                  with conn.cursor() as cur:
+                      cur.execute("SET LOCAL statement_timeout = 30000")
+                      cur.execute("SELECT pg_database_size(current_database())")
+                      print("Database bytes:", cur.fetchone()[0])
+                      cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name")
+                      tables = [r[0] for r in cur.fetchall()]
+                      for name in tables:
+                          cur.execute(sql.SQL("SELECT count(*) FROM {}.{}").format(sql.Identifier("public"),sql.Identifier(name)))
+                          count = cur.fetchone()[0]
+                          cur.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position",(name,))
+                          print(name, "rows:", count, "columns:", cur.fetchall(), flush=True)
+          except Exception as exc:
+              print("Inventory failed:", type(exc).__name__, getattr(exc,"sqlstate",None))
+              raise SystemExit(1) from None
+          PY
