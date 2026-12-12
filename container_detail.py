@@ -10,7 +10,16 @@ def show_container_detail(data):
     if data.empty:
         st.info("当前数据库没有可查询的货柜记录。")
         return
-    search = st.text_input("搜索箱号 / 排柜单号 / 提单号 / 船名", key="detail_search")
+    with st.form("detail_search_form"):
+        search_col, button_col = st.columns([5, 1], vertical_alignment="bottom")
+        draft = search_col.text_input("搜索箱号 / 排柜单号 / 提单号 / 船名",
+                                      value=st.session_state.get("detail_search_committed", ""),
+                                      key="detail_search_input")
+        submitted = button_col.form_submit_button("查询", type="primary", use_container_width=True)
+    if submitted:
+        st.session_state["detail_search_committed"] = draft.strip()
+        st.session_state["detail_position"] = 0
+    search = st.session_state.get("detail_search_committed", "")
     matched = data
     if search.strip():
         fields = ["箱号", "排柜单号", "MB/L No.", "实际船名"]
