@@ -1,0 +1,42 @@
+name: PostgreSQL connection test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/postgresql-test.yml'
+permissions:
+  contents: read
+jobs:
+  connection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install PostgreSQL driver
+        run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
+      - name: Test database read-only
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, time, psycopg
+          url = os.environ.get("DATABASE_URL")
+          if not url:
+              raise SystemExit("DATABASE_URL secret missing")
+          try:
+              start = time.monotonic()
+              with psycopg.connect(url, connect_timeout=15, options="-c statement_timeout=15000") as conn:
+                  conn.read_only = True
+                  print(f"Connection established in {(time.monotonic()-start)*1000:.0f} ms")
+                  with conn.cursor() as cur:
+                      cur.execute("SELECT current_setting('server_version'), current_database()")
+                      print("Server version and database:", cur.fetchone())
+                      cur.execute("SELECT 1")
+                      assert cur.fetchone()[0] == 1
+                      cur.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
+                      print("Public base tables:", cur.fetchone()[0])
+                  print("Read-only connection test passed")
+          except Exception as exc:
+              print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None))
+              raise SystemExit(1) from None
+          PY
