@@ -54,13 +54,18 @@ def initialize(conn):
                 conn.execute("UPDATE gtms_drayage_supplier_sources SET record_count=0 WHERE stage=? AND source_name=?",(stage,old["source_name"]))
     return found,added
 
-def show_drayage_master(user,db):
-    st.title("港前港后拖车行主数据管理")
-    st.caption("港前和港后严格按不同字段初始化 · 整数 supplier_id · 增加 / 修改 / 删除 / 查询")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_master(db):
     with db_connect(db) as conn:
         found,added=initialize(conn)
         records=[dict(r) for r in conn.execute("""SELECT d.*,COALESCE((SELECT SUM(s.record_count) FROM gtms_drayage_supplier_sources s WHERE s.supplier_id=d.supplier_id),0) AS container_count FROM gtms_drayage_suppliers d ORDER BY d.stage,d.supplier_id""").fetchall()]
         sources=[dict(r) for r in conn.execute("SELECT stage,source_name,supplier_id,record_count FROM gtms_drayage_supplier_sources ORDER BY stage,record_count DESC").fetchall()]
+    return found,added,records,sources
+
+def show_drayage_master(user,db):
+    st.title("港前港后拖车行主数据管理")
+    st.caption("港前和港后严格按不同字段初始化 · 整数 supplier_id · 增加 / 修改 / 删除 / 查询")
+    found,added,records,sources = read_master(db)
     a,b,c=st.columns(3)
     a.metric("港前供应商",sum(r["stage"]=="港前" for r in records))
     b.metric("港后供应商",sum(r["stage"]=="港后" for r in records))
@@ -107,6 +112,7 @@ def show_drayage_master(user,db):
             else:
                 conn.execute("""UPDATE gtms_drayage_suppliers SET supplier_name=?,supplier_code=?,country_code=?,state_code=?,operating_region_code=?,contact_name=?,phone=?,email=?,status=?,notes=? WHERE supplier_id=?""",(*values,int(choice)))
         st.success("保存成功")
+        read_master.clear()
         st.rerun()
     st.subheader("删除")
     if not options:return
@@ -125,4 +131,5 @@ def show_drayage_master(user,db):
                 return
             conn.execute("DELETE FROM gtms_drayage_suppliers WHERE supplier_id=?",(int(target),))
         st.success("删除成功")
+        read_master.clear()
         st.rerun()
