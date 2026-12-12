@@ -52,6 +52,33 @@ div[class*="st-key-overview_metric_"][class$="_7"] button strong {color:#9a6700}
 [data-testid="stToolbar"],[data-testid="stDecoration"] {display:none}
 [data-testid="stHeader"] {background:transparent}
 @media(max-width:900px){[data-testid="stMainBlockContainer"],.block-container{padding:3rem .9rem 1rem}h1{font-size:1.45rem}}
+
+/* Apple Pro: high-contrast graphite navigation and crisp content. */
+.stApp {background:#e9edf2;color:#17212e}
+[data-testid="stSidebar"] {background:#192638!important;border-right:1px solid #34465e!important;color:#f3f6fb!important}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary {background:#25364b;border-radius:8px}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary p {color:#f4f7fc!important;font-weight:650}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary svg {color:#b8c9dd!important}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {background:#344b65}
+[data-testid="stSidebar"] [data-testid="stExpanderDetails"] {border-left:1px solid #42546c}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button {color:#dbe5f2!important;background:transparent!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button:hover {background:#304762!important;color:#fff!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button[kind="primary"] {background:#075dbb!important;color:#fff!important;border-left:3px solid #79baff!important;font-weight:650}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button[kind="primary"]:hover {background:#084f9e!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button p {color:inherit!important}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,[data-testid="stSidebar"] [data-testid="stCheckbox"] label p {color:#dbe5f2!important}
+[data-testid="stSidebar"] [data-baseweb="select"] > div,[data-testid="stSidebar"] [data-baseweb="input"] {background:#fff!important;color:#17212e!important}
+[data-testid="stSidebar"] [data-baseweb="select"] *,[data-testid="stSidebar"] [data-baseweb="input"] input {color:#17212e!important}
+[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] svg {color:#dbe5f2!important}
+[data-testid="stSidebar"] .vevor-sidebar-logo {color:#ff7945!important}
+[data-testid="stSidebar"] .gtms-filter-title {color:#f3f6fb;border-color:#42546c}
+[data-testid="stSidebar"] .st-key-logout_user button {background:#25364b;color:#f3f6fb;border:1px solid #62758d}
+[data-testid="stSidebar"] hr {border-color:#42546c}
+[data-testid="stMetric"],[data-testid="stVegaLiteChart"],[data-testid="stPlotlyChart"] {border-color:#cdd5df;box-shadow:0 3px 12px #17212e0b}
+[data-testid="stMetricLabel"] p,.gtms-kpi-label {color:#465568}
+[data-testid="stMetricValue"] {color:#102d50}
+[data-testid="stCaptionContainer"] p {color:#505d6d}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {color:#005bbd;font-weight:650}
 </style>'''
 
 def _numbered_display(renderer):
