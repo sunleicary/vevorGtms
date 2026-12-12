@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-7":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-8":
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -32,7 +32,6 @@ from drayage_master import show_drayage_master
 import postport_do_assignment
 import monthly_capacity
 from contract_rates import show_contract_rates
-from logistics_ai import show_logistics_ai
 # Keep navigation independent of hot-reloaded arrival module attributes.
 import arrival_workbench
 COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥","EU":"欧洲与英国"}
@@ -223,10 +222,6 @@ if page == "船司管理":
 
 if page == "角色管理":
     manage_roles(user)
-    st.stop()
-
-if page == "物流AI助理":
-    show_logistics_ai(user, DB)
     st.stop()
 
 if page == "拖车行合同管理":
