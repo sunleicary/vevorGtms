@@ -570,7 +570,7 @@ if page == "货柜详情":
             default_rows = default_rows.loc[default_rows["统计日期_dt"].dt.date.between(*eta_range)]
             period_label = f"{eta_range[0]:%Y/%m/%d} – {eta_range[1]:%Y/%m/%d}"
     import container_detail
-    if getattr(container_detail, "DETAIL_SCHEMA_VERSION", 0) != 3:
+    if getattr(container_detail, "DETAIL_SCHEMA_VERSION", 0) != 4:
         reload(container_detail)
     container_detail.show_container_detail(detail_all, default_rows=default_rows, period_label=period_label, context=module)
     st.stop()
