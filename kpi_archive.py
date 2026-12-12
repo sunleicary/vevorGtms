@@ -7,7 +7,12 @@ from datetime import datetime, timezone
 from io import BytesIO
 from openpyxl import load_workbook
 
+from db_backend import is_neon, read_sql
+
 def ensure(conn):
+    if is_neon():
+        # Schema already provisioned by Neon migration.
+        return
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("""CREATE TABLE IF NOT EXISTS kpi_import_files(
         id INTEGER PRIMARY KEY, month TEXT NOT NULL, source_file TEXT NOT NULL,
@@ -85,7 +90,7 @@ def save(conn,payload,filename,month,replace=False):
 def batches(conn):
     ensure(conn)
     import pandas as pd
-    return pd.read_sql_query("""SELECT f.month,f.source_file,f.imported_at,f.row_count FROM kpi_import_active a JOIN kpi_import_files f ON f.id=a.file_id
+    return read_sql("""SELECT f.month,f.source_file,f.imported_at,f.row_count FROM kpi_import_active a JOIN kpi_import_files f ON f.id=a.file_id
         UNION ALL SELECT month,source_file,imported_at,row_count FROM kpi_batches_v2 WHERE month NOT IN (SELECT month FROM kpi_import_active)
         ORDER BY month DESC""",conn)
 
