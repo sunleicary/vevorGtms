@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-10" or getattr(auth, "PORTAL_UI_VERSION", None) != 2:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-11" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -110,18 +110,9 @@ def grid(data, key="default"):
 
 user = login_gate()
 
-supplier_pages = {
-    "运营总览": "本公司待办、DO响应、可提柜及本周送仓计划",
-    "DO接收与确认": "接收分配任务、批量确认及异常反馈",
-    "海柜可提状态管理": "维护船司放行、海关放行、Available、Hold及LFD",
-    "送仓预约管理": "周送仓计划、仓库剩余产能及自主预约",
-    "提柜与送仓执行": "提柜、预计到仓、实际送仓及POD反馈",
-    "还空管理": "提空、还空地点、实际还空及EIR反馈",
-    "异常反馈管理": "业务异常、原因及证明材料",
-    "业务履约绩效": "本公司预约履约及港后业务绩效",
-}
-SUPPLIER_GROUP = "港后供应商运营工作台"
-supplier_modules = {"supplier:" + name: name for name in supplier_pages}
+supplier_pages = auth.SUPPLIER_PAGES
+SUPPLIER_GROUP = auth.SUPPLIER_GROUP
+supplier_modules = auth.SUPPLIER_MODULES
 
 def show_supplier_page(selected):
     if not (auth.is_supplier(user) or is_admin(user)):
@@ -153,15 +144,8 @@ def render_sidebar_account():
 with st.sidebar:
     st.markdown('<div class="vevor-sidebar-logo">VEVOR® <b class="gtms-brand-suffix">GTMS</b><span>全球运输管理系统</span></div>', unsafe_allow_html=True)
     # Business domains; labels are kept separate from legacy handlers.
-    if auth.is_supplier(user):
-        navigation = {SUPPLIER_GROUP: list(supplier_modules)}
-        allowed_modules = list(supplier_modules)
-    else:
-        navigation = {group: list(items) for group, items in auth.MODULES.items()}
-        allowed_modules = list(permitted_modules(user))
-        if is_admin(user):
-            navigation[SUPPLIER_GROUP] = list(supplier_modules)
-            allowed_modules.extend(supplier_modules)
+    navigation = auth.navigation_for(user)
+    allowed_modules = permitted_modules(user)
 
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
     # Tree navigation: expand/collapse first-level groups and click child pages.
