@@ -19,16 +19,25 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           python3 - <<'PY'
-          import os, time, psycopg
+          import os, time, psycopg, socket
+          from psycopg.conninfo import conninfo_to_dict
           url = os.environ.get("DATABASE_URL")
           if not url:
               raise SystemExit("DATABASE_URL secret missing")
           try:
+              cfg = conninfo_to_dict(url)
+              host, port = cfg.get('host'), int(cfg.get('port', 5432))
+              print('Checking DNS')
+              socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+              print('DNS passed; checking TCP')
+              with socket.create_connection((host, port), timeout=10):
+                  print('TCP passed; checking PostgreSQL authentication and TLS')
               start = time.monotonic()
-              with psycopg.connect(url, connect_timeout=15, options="-c statement_timeout=15000") as conn:
+              with psycopg.connect(url, connect_timeout=15) as conn:
                   conn.read_only = True
                   print(f"Connection established in {(time.monotonic()-start)*1000:.0f} ms")
                   with conn.cursor() as cur:
+                      cur.execute("SET LOCAL statement_timeout = 15000")
                       cur.execute("SELECT current_setting('server_version'), current_database()")
                       print("Server version and database:", cur.fetchone())
                       cur.execute("SELECT 1")
@@ -37,6 +46,9 @@ jobs:
                       print("Public base tables:", cur.fetchone()[0])
                   print("Read-only connection test passed")
           except Exception as exc:
-              print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None))
+              msg = str(exc).lower()
+              categories = {"password authentication failed":"Authentication rejected", "no pg_hba":"Access rule rejected", "certificate":"TLS certificate error", "ssl":"TLS error", "timeout":"Connection timeout", "timed out":"Connection timeout", "refused":"Connection refused", "does not exist":"Database or role missing", "translate host":"DNS resolution failed", "network is unreachable":"Network unreachable", "invalid connection":"Invalid connection configuration"}
+              reason = next((v for k,v in categories.items() if k in msg), "Unclassified connection error")
+              print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None), "Reason:", reason)
               raise SystemExit(1) from None
           PY
