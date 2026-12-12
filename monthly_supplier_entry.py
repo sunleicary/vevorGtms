@@ -91,13 +91,25 @@ def parse_workbook(payload, month):
     book.close()
     return rows, counts
 
+@st.cache_data(ttl=7200, show_spinner=False, max_entries=256)
+def cached_kpi(kind, month=None, supplier=None, region=None):
+    with connect() as conn:
+        if kind == "batches":
+            from kpi_archive import batches
+            return batches(conn)
+        if kind == "options":
+            return neon_kpi.options(conn, month)
+        if kind == "regions":
+            return neon_kpi.region_options(conn, month, supplier)
+        if kind == "summary":
+            return neon_kpi.summary(conn, month, supplier, region)
+        raise ValueError("Unknown KPI query")
+
 def show_monthly_supplier_entry(df, user):
     st.title("港后供应商 KPI 考核｜全球原始数据核对")
     st.caption("原始文件由系统管理统一导入；本页面仅负责五项业务考核，送仓时效统计排除排柜单号为空的记录。")
     try:
-        with connect() as conn:
-            from kpi_archive import batches as archive_batches
-            batches = archive_batches(conn)
+        batches = cached_kpi('batches')
     except Exception as exc:
         st.error(f"无法读取数据库：{exc}")
         return
@@ -110,8 +122,7 @@ def show_monthly_supplier_entry(df, user):
     if is_neon():
         # Neon: fetch only distinct filter options and five aggregate rows.
         # No whole-month JSON payload transfer on filter changes.
-        with connect() as conn:
-            suppliers = neon_kpi.options(conn, selected)
+        suppliers = cached_kpi('options', selected)
         supplier_options = ["全部供应商"] + sorted(v for v in suppliers if v)
         if "" in suppliers:
             supplier_options.append("未填写港后拖车行")
@@ -124,8 +135,7 @@ def show_monthly_supplier_entry(df, user):
         supplier_value = (None if selected_supplier == "全部供应商"
                           else "" if selected_supplier == "未填写港后拖车行"
                           else selected_supplier)
-        with connect() as conn:
-            regions = neon_kpi.region_options(conn, selected, supplier_value)
+        regions = cached_kpi('regions', selected, supplier_value)
         region_options = ["美国全区域"] + sorted(v for v in regions if v)
         if "" in regions:
             region_options.append("未填写区域")
@@ -138,8 +148,7 @@ def show_monthly_supplier_entry(df, user):
         region_value = (None if selected_region == "美国全区域"
                         else "" if selected_region == "未填写区域"
                         else selected_region)
-        with connect() as conn:
-            summary, warnings = neon_kpi.summary(conn, selected, supplier_value, region_value)
+        summary, warnings = cached_kpi('summary', selected, supplier_value, region_value)
     else:
         with connect() as conn:
             from kpi_archive import business_rows
