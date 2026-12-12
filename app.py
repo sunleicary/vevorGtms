@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-8":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-9":
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -119,10 +119,15 @@ with st.sidebar:
     allowed_modules = permitted_modules(user)
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
     # Tree navigation: expand/collapse first-level groups and click child pages.
-    icons = {
-        "港后运营管理": "01", "国际物流KPI绩效管理": "02", "港后拖车行结算管理": "03",
-        "企业主数据管理": "04",
-        "系统管理": "05",
+    icons = {domain: f"{i:02d}" for i, domain in enumerate(navigation, 1)}
+    short_labels = {
+        "港口与铁路到站动态监控中心-美国": "到港 / 到站监控 · 美国",
+        "港口与铁路到站动态监控中心-加拿大": "到港 / 到站监控 · 加拿大",
+        "港口与铁路到站动态监控中心-澳洲": "到港 / 到站监控 · 澳洲",
+        "港口与铁路到站动态监控中心-墨西哥": "到港 / 到站监控 · 墨西哥",
+        "港口与铁路到站动态监控中心-欧洲与英国": "到港 / 到站监控 · 欧洲与英国",
+        "美国港后供应商计划与执行管理": "美国供应商计划与执行",
+        "国际物流服务商KPI数据导入": "KPI 数据导入",
     }
     available_modules = [item for group in visible_domains for item in navigation[group] if item in allowed_modules]
     if not available_modules:
@@ -141,7 +146,7 @@ with st.sidebar:
                     continue
                 active = item == module
                 if st.button(
-                    f'{"▏ " if active else ""}{item}',
+                    f'{"▏ " if active else ""}{short_labels.get(item, item)}',
                     key=f"gtms_tree_{domain}_{item}",
                     use_container_width=True,
                     type="primary" if active else "secondary",
