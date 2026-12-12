@@ -8,6 +8,7 @@ from db_backend import connect as db_connect, is_neon
 from datetime import datetime, timezone
 
 import psycopg
+from psycopg_pool import PoolTimeout
 
 import streamlit as st
 
@@ -77,7 +78,7 @@ def manage_roles(user):
     st.title("角色管理")
     st.caption(f"菜单配置版本：{MENU_SCHEMA_VERSION} · 共 {len(ALL_MODULES)} 个功能菜单")
     st.caption("角色权限保存在当前数据库；变更后用户下次页面刷新生效。外部供应商数据隔离未完成前不开放业务数据页面。")
-    ensure_roles()
+    initialize_auth(MENU_SCHEMA_VERSION)
     with _connect() as conn:
         rows = conn.execute("SELECT role, module FROM gtms_role_permissions").fetchall()
     grants = {(r["role"], r["module"]) for r in rows}
@@ -179,13 +180,21 @@ def current_user():
     return {"username": row["username"], "role": row["role"]}
 
 
+@st.cache_resource(show_spinner=False)
+def initialize_auth(schema_version):
+    if not bootstrap():
+        return False
+    ensure_roles()
+    return True
+
+
 def login_gate():
     try:
-        ready = bootstrap()
-        if ready:
-            ensure_roles()
-            user = current_user()
-    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
+        ready = initialize_auth(MENU_SCHEMA_VERSION)
+        if not ready:
+            initialize_auth.clear()
+        user = current_user() if ready else None
+    except (psycopg.OperationalError, sqlite3.OperationalError, PoolTimeout, RuntimeError) as exc:
         # Authentication must fail closed: never switch to a local credential DB.
         # Do not render database URLs, usernames, or driver exception text.
         st.error("登录服务暂时无法连接数据库，请稍后重试。")
