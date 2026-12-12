@@ -4,7 +4,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-DETAIL_SCHEMA_VERSION = 3
+DETAIL_SCHEMA_VERSION = 4
 
 def show_container_detail(data, default_rows=None, period_label="全部日期", context="global"):
     if default_rows is None:
@@ -30,14 +30,13 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
     with st.container(border=True):
         st.markdown("**货柜查询**")
         with st.form(key("form")):
-            a,b,c = st.columns([1.2,3,1], vertical_alignment="bottom")
+            a,b,c,d,e,f = st.columns([1.15,2.1,1.2,1.2,1.3,0.75], vertical_alignment="bottom")
             field = a.selectbox("查询字段", list(fields), key=key("field"))
-            term = b.text_input("查询关键字", placeholder="输入箱号、排柜单号、提单号或船名", key=key("term"))
-            submitted = c.form_submit_button("查询", type="primary", use_container_width=True)
-            a,b,c = st.columns(3)
-            countries = a.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部国家")
-            warehouses = b.multiselect("目的仓", values("目的仓"), key=key("warehouse"), placeholder="全部仓库")
-            vendors = c.multiselect("港后拖车商", values("港后拖车行"), key=key("vendor"), placeholder="全部供应商")
+            term = b.text_input("查询关键字", placeholder="箱号 / 排柜单号 / 提单号", key=key("term"))
+            countries = c.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部")
+            warehouses = d.multiselect("目的仓", values("目的仓"), key=key("warehouse"), placeholder="全部")
+            vendors = e.multiselect("港后拖车商", values("港后拖车行"), key=key("vendor"), placeholder="全部")
+            submitted = f.form_submit_button("查询", type="primary", use_container_width=True)
         st.button("重置 · 返回当前ETA周期", key=key("reset"), on_click=reset)
     if submitted:
         st.session_state[key("criteria")] = (field,term.strip(),countries,warehouses,vendors)
