@@ -138,6 +138,17 @@ div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;
 [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {line-height:20px!important;font-size:13px!important}
 [data-testid="stSidebar"] [data-testid="stCheckbox"] label p {line-height:20px!important;font-size:13px!important}
 [data-testid="stSidebar"] [data-testid="stSelectbox"],[data-testid="stSidebar"] [data-testid="stDateInput"] {margin-bottom:6px!important}
+
+/* Compact single-line account identity, separate from logout. */
+[data-testid="stSidebar"] .gtms-account {display:flex!important;align-items:center!important;min-height:40px!important;padding:4px 0 10px!important;margin:0!important}
+[data-testid="stSidebar"] .gtms-avatar {width:30px;height:30px;flex:0 0 30px;font-size:14px}
+[data-testid="stSidebar"] .gtms-account-text {display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap;gap:6px!important;line-height:20px!important}
+[data-testid="stSidebar"] .gtms-account-text strong {font-size:13px!important;line-height:20px!important}
+[data-testid="stSidebar"] .gtms-account-text span {display:inline!important;font-size:12px!important;line-height:20px!important}
+[data-testid="stSidebar"] .gtms-account-text span::before {content:"·";margin-right:6px;color:#91a9c6}
+[data-testid="stSidebar"] .st-key-gtms_account_footer [data-testid="stMarkdownContainer"]:has(.gtms-account) {min-height:48px!important;display:flow-root!important}
+[data-testid="stSidebar"] .st-key-logout_user {margin-top:8px!important}
+[data-testid="stSidebar"] .st-key-gtms_account_footer {min-height:0!important}
 </style>'''
 
 def _numbered_display(renderer):
