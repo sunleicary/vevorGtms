@@ -106,6 +106,23 @@ div[class*="st-key-overview_metric_"][class$="_7"] button strong {color:#9a6700}
 div[class*="st-key-overview_metric_"]:not([class*="close"]) button p {font-size:13px!important;line-height:1.45!important}
 div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;font-weight:650!important;line-height:1.25!important}
 @media(max-width:900px){[data-testid="stMain"] h1,.vevor-title{font-size:22px!important}[data-testid="stMetricValue"],[data-testid="stMetricValue"] > div,div[class*="st-key-overview_metric_"] button p strong{font-size:24px!important}}
+
+/* Account footer: order after page-specific filters, sticky within sidebar scroll. */
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] {display:flex;flex-direction:column;min-height:calc(100dvh - 100px)}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] > :has(.st-key-gtms_account_footer),[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] > .st-key-gtms_account_footer {order:999;margin-top:auto}
+[data-testid="stSidebar"] .st-key-gtms_account_footer {background:#192638;border-top:1px solid #42546c;padding:12px 4px 8px;margin-top:12px}
+.gtms-brand-suffix {font-size:18px;color:#f3f6fb;font-weight:650;letter-spacing:0}
+[data-testid="stSidebar"] .vevor-sidebar-logo span {color:#b8c9dd;font-size:12px;line-height:1.5;margin-top:5px}
+.gtms-account {display:flex;align-items:center;gap:10px;padding:2px 4px}
+.gtms-avatar {width:38px;height:38px;flex:0 0 38px;border-radius:50%;background:#344e70;color:#fff;display:grid;place-items:center;font-size:17px;font-weight:650}
+.gtms-account-text {min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.gtms-account-text strong {color:#fff;font-size:14px;font-weight:650}
+.gtms-account-text span {color:#b8c9dd;font-size:12px}
+.gtms-version {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;color:#b8c9dd;font-size:11px;padding:5px 4px}
+.gtms-version span:last-child {display:flex;align-items:center;gap:5px}
+.gtms-version i {display:inline-block;width:6px;height:6px;border-radius:50%;background:#91a9c6}
+[data-testid="stSidebar"] .st-key-logout_user button {min-height:32px;background:transparent;border:1px solid #42546c;color:#dbe5f2;border-radius:8px}
+[data-testid="stSidebar"] .st-key-logout_user button:hover {background:#304762;color:#fff}
 </style>'''
 
 def _numbered_display(renderer):
