@@ -48,14 +48,19 @@ def initialize(conn):
             conn.execute("UPDATE gtms_warehouse_sources SET record_count=0 WHERE source_name=?",(r["source_name"],))
     return True,added
 
-def show_warehouses(user,db):
-    st.title("海外仓主数据管理")
-    st.caption("数据来源：实际送货仓 · 自动初始化 · 增加 / 修改 / 删除 / 查询")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_master(db):
     with db_connect(db) as conn:
         has_source,added=initialize(conn)
         records=[dict(r) for r in conn.execute("""SELECT w.*,COALESCE((SELECT SUM(s.record_count) FROM gtms_warehouse_sources s WHERE s.warehouse_id=w.warehouse_id),0) AS container_count
             FROM gtms_warehouses w ORDER BY w.warehouse_id""").fetchall()]
         sources=[dict(r) for r in conn.execute("SELECT source_name,warehouse_id,record_count FROM gtms_warehouse_sources ORDER BY record_count DESC").fetchall()]
+    return has_source,added,records,sources
+
+def show_warehouses(user,db):
+    st.title("海外仓主数据管理")
+    st.caption("数据来源：实际送货仓 · 自动初始化 · 增加 / 修改 / 删除 / 查询")
+    has_source,added,records,sources = read_master(db)
     a,b,c=st.columns(3)
     a.metric("仓库主数据",len(records))
     b.metric("业务仓库名称",len(sources))
@@ -99,6 +104,7 @@ def show_warehouses(user,db):
                 setters=",".join(k+"=?" for k in keys+["enabled"])
                 conn.execute(f"UPDATE gtms_warehouses SET {setters} WHERE warehouse_id=?",(*data,int(selected)))
         st.success("保存成功")
+        read_master.clear()
         st.rerun()
     st.subheader("删除")
     if not options:return
@@ -117,4 +123,5 @@ def show_warehouses(user,db):
                 return
             conn.execute("DELETE FROM gtms_warehouses WHERE warehouse_id=?",(int(target),))
         st.success("删除成功")
+        read_master.clear()
         st.rerun()
