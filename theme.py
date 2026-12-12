@@ -79,6 +79,33 @@ div[class*="st-key-overview_metric_"][class$="_7"] button strong {color:#9a6700}
 [data-testid="stMetricValue"] {color:#102d50}
 [data-testid="stCaptionContainer"] p {color:#505d6d}
 [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {color:#005bbd;font-weight:650}
+
+/* Unified typography: shared semantic hierarchy across all business pages. */
+.stApp {font-size:14px;line-height:1.55}
+[data-testid="stMain"] h1 {font-size:24px!important;font-weight:650!important;line-height:1.35!important;letter-spacing:-.025em!important}
+[data-testid="stMain"] h2 {font-size:20px!important;font-weight:600!important;line-height:1.4!important}
+[data-testid="stMain"] h3 {font-size:17px!important;font-weight:600!important;line-height:1.45!important}
+[data-testid="stMain"] h4,[data-testid="stMain"] h5,[data-testid="stMain"] h6 {font-size:15px!important;font-weight:600!important;line-height:1.5!important}
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] p,[data-testid="stMain"] [data-testid="stWidgetLabel"] p {font-size:14px;line-height:1.55}
+[data-testid="stCaptionContainer"] p {font-size:12px!important;line-height:1.5!important}
+[data-testid="stMetricLabel"] p {font-size:13px!important;font-weight:500!important;line-height:1.45!important}
+[data-testid="stMetricValue"],[data-testid="stMetricValue"] > div {font-size:28px!important;font-weight:650!important;line-height:1.25!important;font-variant-numeric:tabular-nums}
+[data-testid="stMetricDelta"] {font-size:12px!important}
+[data-testid="stSidebar"] .vevor-sidebar-logo,.vevor-logo {font-size:26px!important;font-weight:800!important;line-height:1.2}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary p {font-size:14px!important;font-weight:650!important;line-height:1.45!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button p {font-size:13px!important;font-weight:500!important;line-height:1.45!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button[kind="primary"] p {font-weight:650!important}
+[data-testid="stTabs"] button[role="tab"],[data-testid="stTabs"] button[role="tab"] p,.stButton button p,[data-testid="stDownloadButton"] button p,[data-testid="stFormSubmitButton"] button p {font-size:13px!important;font-weight:550!important;line-height:1.45!important}
+[data-testid="stWidgetLabel"] p,[data-baseweb="input"] input,[data-baseweb="select"] {font-size:14px!important;line-height:1.5}
+[data-testid="stMain"] table th,[data-testid="stMain"] table td {font-size:13px!important;line-height:1.5!important}
+[data-testid="stVegaLiteChart"] svg text {font-size:12px}
+.vevor-title {font-size:24px!important;font-weight:650!important;line-height:1.35}
+.vevor-subtitle,.vevor-tag {font-size:12px!important}
+.gtms-kpi-label {font-size:13px!important;line-height:1.45}
+.gtms-filter-title {font-size:14px!important;font-weight:650!important}
+div[class*="st-key-overview_metric_"]:not([class*="close"]) button p {font-size:13px!important;line-height:1.45!important}
+div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;font-weight:650!important;line-height:1.25!important}
+@media(max-width:900px){[data-testid="stMain"] h1,.vevor-title{font-size:22px!important}[data-testid="stMetricValue"],[data-testid="stMetricValue"] > div,div[class*="st-key-overview_metric_"] button p strong{font-size:24px!important}}
 </style>'''
 
 def _numbered_display(renderer):
