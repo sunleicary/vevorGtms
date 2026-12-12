@@ -433,6 +433,25 @@ if "目的港预计卸柜时间" not in df.columns:
 if "ETA（计算）" not in df and "ETA(计算)" not in df:
     st.warning("数据库尚未保存ETA（计算），请重新上传完整源表启用第三级日期兜底。")
 df["统计日期_dt"] = df["ETA日期_dt"].fillna(pd.to_datetime(df["目的港预计卸柜时间"], errors="coerce", format="mixed")).fillna(pd.to_datetime(df.get("ETA（计算）", df.get("ETA(计算)", pd.Series("", index=df.index))), errors="coerce", format="mixed"))
+# Container detail is a global historical lookup, independent of report filters.
+if page == "货柜详情":
+    q = df.copy()
+    non_us = ~q["目的仓国家"].map(is_us_country)
+    q.loc[non_us, "区域"] = (q.loc[non_us, "目的仓国家"].fillna("").astype(str).str.strip().replace("", "国家未填写")
+        + " / " + q.loc[non_us, "目的仓物流区域"].fillna("区域未填写").astype(str))
+    today = pd.Timestamp(date.today())
+    lfd, pickup = q["LFD_dt"], q["进口实际提箱时间_dt"]
+    q["风险"] = "正常/待核实"
+    q.loc[lfd.isna(), "风险"] = "缺少LFD"
+    q.loc[lfd.notna() & pickup.isna() & (lfd < today), "风险"] = "LFD已过/提箱待核实"
+    q.loc[lfd.notna() & pickup.isna() & (lfd >= today) & (lfd < today + pd.Timedelta(days=3)), "风险"] = "LFD 3天内"
+    q.loc[lfd.notna() & pickup.notna() & (pickup.dt.normalize() > lfd.dt.normalize()), "风险"] = "提箱晚于LFD"
+    q.loc[lfd.notna() & pickup.notna() & (pickup.dt.normalize() <= lfd.dt.normalize()), "风险"] = "已按LFD提箱"
+    q["柜号显示"] = q["箱号"].replace("", pd.NA).fillna(q["排柜单号"])
+    
+    st.caption(f"查询范围：全球全部已导入历史货柜 · {len(q):,} 柜 · 不受运营区域、供应商或 ETA 筛选限制")
+    show_container_detail(q)
+    st.stop()
 if page == "🧠 智能运营中心｜LFD预警与催办":
     import intelligent_operations
     if getattr(intelligent_operations, "LFD_SCHEMA_VERSION", None) != 2:
@@ -889,8 +908,6 @@ elif page == "运营总览":
             focused = z[z["风险"].isin(choices)].sort_values("LFD_dt", na_position="last")
             st.caption(f"匹配 {len(focused):,} 条；缺少提柜记录不等于确认未提柜。")
             grid(focused.head(1000), key=f"overview_{i}")
-elif page == "货柜详情":
-    show_container_detail(q)
 elif page == "货柜查询":
     term = st.text_input("搜索柜号 / 提单号 / 船名 / 排柜单号")
     if term:
