@@ -191,6 +191,16 @@ def initialize_auth(schema_version):
     return True
 
 
+PORTAL_INTERNAL = "港后运营内部门户"
+PORTAL_SUPPLIER = "港后供应商门户"
+PORTAL_UI_VERSION = 1
+
+def portal_allowed(user, portal):
+    role = canonical_role(user["role"])
+    if portal == PORTAL_SUPPLIER:
+        return role in ("系统管理员", "港后拖车商")
+    return portal == PORTAL_INTERNAL and role != "港后拖车商"
+
 def login_gate():
     try:
         ready = initialize_auth(MENU_SCHEMA_VERSION)
@@ -209,7 +219,11 @@ def login_gate():
         st.error("尚未初始化管理员。请在 Streamlit Cloud → App settings → Secrets 配置长度至少 12 位的 ADMIN_PASSWORD。")
         st.stop()
     if user:
-        return user
+        portal = st.session_state.get("auth_portal", PORTAL_INTERNAL)
+        if portal_allowed(user, portal):
+            return user
+        st.session_state.pop("auth_username", None)
+        st.session_state.pop("auth_portal", None)
     # Self-contained macOS-inspired logistics wallpaper, no remote assets.
     st.markdown("""<style>
     .stApp {background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201600%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%0A%3Cdefs%3E%3ClinearGradient%20id%3D%22sea%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%238dcaff%22%20stop-opacity%3D%22.15%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2308152b%22%20stop-opacity%3D%22.5%22%2F%3E%3C%2FlinearGradient%3E%3Cpattern%20id%3D%22boxes%22%20width%3D%2246%22%20height%3D%2225%22%20patternUnits%3D%22userSpaceOnUse%22%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%2243%22%20height%3D%2222%22%20rx%3D%222%22%20fill%3D%22%239cc7eb%22%20fill-opacity%3D%22.09%22%20stroke%3D%22%23a9d5f5%22%20stroke-opacity%3D%22.45%22%2F%3E%3Cpath%20d%3D%22M8%204V20M15%204V20M22%204V20M29%204V20M36%204V20%22%20stroke%3D%22%23a9d5f5%22%20stroke-opacity%3D%22.16%22%2F%3E%3C%2Fpattern%3E%3C%2Fdefs%3E%0A%3Cg%20fill%3D%22none%22%20stroke%3D%22%23a7d9ff%22%20stroke-width%3D%221.3%22%20opacity%3D%22.24%22%3E%3Cellipse%20cx%3D%22800%22%20cy%3D%22260%22%20rx%3D%22580%22%20ry%3D%22205%22%2F%3E%3Cellipse%20cx%3D%22800%22%20cy%3D%22260%22%20rx%3D%22580%22%20ry%3D%22125%22%2F%3E%3Cellipse%20cx%3D%22800%22%20cy%3D%22260%22%20rx%3D%22580%22%20ry%3D%2245%22%2F%3E%3Cellipse%20cx%3D%22800%22%20cy%3D%22260%22%20rx%3D%22350%22%20ry%3D%22205%22%2F%3E%3Cellipse%20cx%3D%22800%22%20cy%3D%22260%22%20rx%3D%22150%22%20ry%3D%22205%22%2F%3E%3Cpath%20d%3D%22M220%20260H1380M800%2055V465%22%2F%3E%3C%2Fg%3E%0A%3Cg%20fill%3D%22none%22%20stroke%3D%22%23b8e5ff%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%225%209%22%20opacity%3D%22.55%22%3E%3Cpath%20d%3D%22M290%20230Q540%20-30%201080%20155T1400%20320%22%2F%3E%3Cpath%20d%3D%22M290%20230Q670%20410%201080%20155%22%2F%3E%3Cpath%20d%3D%22M1080%20155Q1200%20300%201320%20380%22%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%22%23b9e7ff%22%20opacity%3D%22.8%22%3E%3Ccircle%20cx%3D%22290%22%20cy%3D%22230%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%221080%22%20cy%3D%22155%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%221400%22%20cy%3D%22320%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%221320%22%20cy%3D%22380%22%20r%3D%224%22%2F%3E%3C%2Fg%3E%0A%3Cpath%20d%3D%22M0%20715H1600V900H0Z%22%20fill%3D%22url(%23sea)%22%2F%3E%0A%3Cg%20stroke%3D%22%23a6d2f4%22%20stroke-width%3D%223%22%20fill%3D%22none%22%20opacity%3D%22.38%22%3E%3Cpath%20d%3D%22M40%20690V365H260V690M40%20365L110%20275H340L260%20365M110%20275V690M260%20365L340%20275M340%20275V465M40%20365H400M400%20365V410M400%20410V500%22%2F%3E%3Cpath%20d%3D%22M200%20690V420H390V690M200%20420L260%20340H465L390%20420M260%20340V690M390%20420L465%20340M465%20340V470M200%20420H500M500%20420V535%22%2F%3E%3C%2Fg%3E%0A%3Cg%20opacity%3D%22.75%22%3E%3Cpath%20d%3D%22M-30%20680H465L540%20650L492%20750H45Z%22%20fill%3D%22%23142c49%22%20stroke%3D%22%238bbde8%22%20stroke-opacity%3D%22.7%22%20stroke-width%3D%222%22%2F%3E%3Crect%20x%3D%2255%22%20y%3D%22603%22%20width%3D%22368%22%20height%3D%2275%22%20fill%3D%22url(%23boxes)%22%2F%3E%3Crect%20x%3D%22101%22%20y%3D%22553%22%20width%3D%22276%22%20height%3D%2250%22%20fill%3D%22url(%23boxes)%22%2F%3E%3Cpath%20d%3D%22M18%20675V570H55V675M18%20588H55M30%20570V542%22%20fill%3D%22%2326496a%22%20stroke%3D%22%23a8d5f6%22%20stroke-opacity%3D%22.7%22%20stroke-width%3D%222%22%2F%3E%3C%2Fg%3E%0A%3Cg%20opacity%3D%22.65%22%3E%3Cpath%20d%3D%22M1110%20718H1600V755H1110Z%22%20fill%3D%22%23132b43%22%20stroke%3D%22%238dbce1%22%20stroke-opacity%3D%22.5%22%2F%3E%3Crect%20x%3D%221190%22%20y%3D%22618%22%20width%3D%22414%22%20height%3D%22100%22%20fill%3D%22url(%23boxes)%22%2F%3E%3Crect%20x%3D%221282%22%20y%3D%22568%22%20width%3D%22276%22%20height%3D%2250%22%20fill%3D%22url(%23boxes)%22%2F%3E%3Cpath%20d%3D%22M1210%20618V440H1510V618M1210%20440L1270%20390H1570L1510%20440M1270%20390V618M1510%20440L1570%20390M1430%20440V560%22%20fill%3D%22none%22%20stroke%3D%22%23a6d2f4%22%20stroke-width%3D%223%22%20opacity%3D%22.65%22%2F%3E%3Crect%20x%3D%221090%22%20y%3D%22748%22%20width%3D%22145%22%20height%3D%2249%22%20rx%3D%223%22%20fill%3D%22url(%23boxes)%22%2F%3E%3Cpath%20d%3D%22M1235%20797V758H1260L1285%20780V797Z%22%20fill%3D%22%23315676%22%20stroke%3D%22%23a6d2f4%22%2F%3E%3Cpath%20d%3D%22M1245%20762H1258L1270%20777H1245Z%22%20fill%3D%22%239cc7eb%22%20opacity%3D%22.6%22%2F%3E%3Ccircle%20cx%3D%221115%22%20cy%3D%22800%22%20r%3D%2210%22%20fill%3D%22%230e2036%22%20stroke%3D%22%23a6d2f4%22%2F%3E%3Ccircle%20cx%3D%221265%22%20cy%3D%22800%22%20r%3D%2210%22%20fill%3D%22%230e2036%22%20stroke%3D%22%23a6d2f4%22%2F%3E%3C%2Fg%3E%0A%3Cg%20fill%3D%22none%22%20stroke%3D%22%239bc9ed%22%20opacity%3D%22.18%22%3E%3Cpath%20d%3D%22M0%20775Q200%20765%20400%20775T800%20775T1200%20775T1600%20775%22%2F%3E%3Cpath%20d%3D%22M0%20825Q200%20815%20400%20825T800%20825T1200%20825T1600%20825%22%2F%3E%3Cpath%20d%3D%22M0%20865Q200%20855%20400%20865T800%20865T1200%20865T1600%20865%22%2F%3E%3C%2Fg%3E%0A%3Cg%20fill%3D%22%23c4def3%22%20opacity%3D%22.48%22%20font-family%3D%22Arial%2Csans-serif%22%20font-size%3D%2212%22%20letter-spacing%3D%223%22%3E%3Ctext%20x%3D%2255%22%20y%3D%22850%22%3EOCEAN%20FREIGHT%20%C2%B7%20PORT%20OPERATIONS%3C%2Ftext%3E%3Ctext%20x%3D%221545%22%20y%3D%22850%22%20text-anchor%3D%22end%22%3EGLOBAL%20SHIPPING%20%C2%B7%20INTERMODAL%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E") center center / cover no-repeat,radial-gradient(ellipse at 12% 18%,#3579ba 0%,transparent 46%),radial-gradient(ellipse at 88% 15%,#6253a4 0%,transparent 42%),radial-gradient(ellipse at 76% 90%,#147e8a 0%,transparent 44%),linear-gradient(145deg,#101d38,#172b53 55%,#111e36)!important;background-attachment:fixed!important}
@@ -230,15 +244,17 @@ def login_gate():
     </style>""", unsafe_allow_html=True)
     with st.form("user_login", clear_on_submit=True):
         st.markdown('<div class="gtms-login-brand">VEVOR®</div><div class="gtms-login-title">全球运输管理系统</div><div class="gtms-login-sub">Global Transportation Management System</div>', unsafe_allow_html=True)
-        username = st.text_input("用户名", value="admin")
+        portal = st.radio("选择业务门户", [PORTAL_INTERNAL, PORTAL_SUPPLIER], horizontal=False)
+        username = st.text_input("用户名", value="")
         password = st.text_input("密码", type="password")
         submitted = st.form_submit_button("登录工作台", type="primary", use_container_width=True)
     if submitted:
         verified = authenticate(username, password)
-        if verified:
+        if verified and portal_allowed(verified, portal):
+            st.session_state["auth_portal"] = portal
             st.session_state["auth_username"] = verified["username"]
             st.rerun()
-        st.error("用户名或密码错误，或账号已停用。")
+        st.error("登录失败：请核实账号、密码及所选门户权限。")
     st.stop()
 
 
