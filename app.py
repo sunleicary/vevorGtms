@@ -371,6 +371,33 @@ if not is_neon():
         st.warning("当前 SQLite 尚无业务数据库。请管理员进入「业务数据导入管理」上传原始业务数据。")
         st.stop()
 
+# Opt-in exact lookup avoids the legacy full-table read. Existing filtered
+# reports remain available unchanged until parity tests pass.
+if page in ("货柜详情", "货柜查询") and is_neon():
+    mode = st.radio("查询方式", ["原有筛选查询", "数据库精确查询（试验）"],
+                    horizontal=True, key="container_query_mode")
+    if mode == "数据库精确查询（试验）":
+        from container_repository import exact_page
+        st.caption("按原始字段精确匹配（区分大小写）；查询全部区域，不使用原有 ETA / 供应商筛选。")
+        field = st.selectbox("查询字段", ["箱号", "排柜单号", "MB/L No."])
+        value = st.text_input("精确查询值")
+        if value.strip():
+            limit = st.selectbox("每页条数", [50, 100, 200])
+            total, rows = exact_page(DB, field, value, limit, 0)
+            pages = max(1, (total + limit - 1) // limit)
+            position = st.number_input("页码", min_value=1, max_value=pages, value=1,
+                                       key=f"exact_page_{field}_{value}_{limit}")
+            if position > 1:
+                total, rows = exact_page(DB, field, value, limit, (position-1)*limit)
+            st.caption(f"共 {total:,} 条匹配业务记录；导出仅包含当前页。")
+            rows["区域"] = rows["目的仓物流区域"].fillna("").map(region)
+            rows["柜号显示"] = rows["箱号"].replace("", pd.NA).fillna(rows["排柜单号"])
+            if page == "货柜详情":
+                show_container_detail(rows)
+            else:
+                grid(rows, key="exact_container_search")
+        st.stop()
+
 df = read_db("neon" if is_neon() else os.path.getmtime(DB))
 # All reporting uses 排柜单号 as the business key; 箱号 is allowed to repeat.
 order_keys = df["排柜单号"].fillna("").astype(str).str.strip()
