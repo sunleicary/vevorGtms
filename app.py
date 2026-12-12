@@ -443,6 +443,13 @@ if "目的港预计卸柜时间" not in df.columns:
 if "ETA（计算）" not in df and "ETA(计算)" not in df:
     st.warning("数据库尚未保存ETA（计算），请重新上传完整源表启用第三级日期兜底。")
 df["统计日期_dt"] = df["ETA日期_dt"].fillna(pd.to_datetime(df["目的港预计卸柜时间"], errors="coerce", format="mixed")).fillna(pd.to_datetime(df.get("ETA（计算）", df.get("ETA(计算)", pd.Series("", index=df.index))), errors="coerce", format="mixed"))
+if page == "🧠 智能运营中心｜LFD预警与催办":
+    import intelligent_operations
+    if getattr(intelligent_operations, "LFD_SCHEMA_VERSION", None) != 2:
+        from importlib import reload as reload_lfd
+        reload_lfd(intelligent_operations)
+    intelligent_operations.show_intelligent_lfd(df.loc[df["目的仓国家"].map(is_us_country)].copy())
+    st.stop()
 if page == "运营总览":
     workbench_actual = capacity_execution(DB, df.loc[df["目的仓国家"].map(is_us_country)])
 # Shared sidebar filters for operational reports. Always use post-port supplier field.
