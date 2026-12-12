@@ -66,7 +66,7 @@ show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
 show_ai_fee_review = intelligent_operations.show_ai_fee_review
 show_supplier_pickup_performance = intelligent_operations.show_supplier_pickup_performance
 
-APP_VERSION = "5.2"
+APP_VERSION = "5.3"
 APP_NAME = "VevorGTMS"
 st.set_page_config(page_title=f"司顺国际物流港后运营工作台 · {APP_NAME} {APP_VERSION}", page_icon="🚢", layout="wide")
 apply_theme()
