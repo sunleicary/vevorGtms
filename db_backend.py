@@ -7,7 +7,7 @@ def database_url():
     return os.environ.get("DATABASE_URL", "").strip()
 
 def is_neon():
-    return bool(database_url())
+    return True
 
 class Row(dict):
     def __init__(self, keys, values):
@@ -94,9 +94,7 @@ def connect(sqlite_path, timeout=30):
         if not conninfo_to_dict(url).get("host", "").endswith(".neon.tech"):
             raise ValueError("Expected Neon database endpoint")
         return PgConnection(psycopg.connect(url, connect_timeout=15))
-    conn = sqlite3.connect(sqlite_path, timeout=timeout)
-    conn.row_factory = sqlite3.Row
-    return conn
+    raise RuntimeError("DATABASE_URL is required for VevorGTMS 5.1; SQLite fallback disabled")
 
 def read_sql(query, conn, params=None):
     import pandas as pd
