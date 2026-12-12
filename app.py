@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-9":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-9" or getattr(auth, "PORTAL_UI_VERSION", None) != 1:
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -110,6 +110,45 @@ def grid(data, key="default"):
 
 user = login_gate()
 
+# Route external users before any internal business navigation or data queries.
+if st.session_state.get("auth_portal") == auth.PORTAL_SUPPLIER:
+    supplier_pages = {
+        "运营总览": "本公司待办、DO响应、可提柜及本周送仓计划",
+        "DO接收与确认": "接收分配任务、批量确认及异常反馈",
+        "海柜可提状态管理": "维护船司放行、海关放行、Available、Hold及LFD",
+        "送仓预约管理": "周送仓计划、仓库剩余产能及自主预约",
+        "提柜与送仓执行": "提柜、预计到仓、实际送仓及POD反馈",
+        "还空管理": "提空、还空地点、实际还空及EIR反馈",
+        "异常反馈管理": "业务异常、原因及证明材料",
+        "业务履约绩效": "本公司预约履约及港后业务绩效",
+    }
+    with st.sidebar:
+        st.markdown('<div class="vevor-sidebar-logo">VEVOR® <b class="gtms-brand-suffix">TMS</b><span>港后供应商运营工作台</span></div>', unsafe_allow_html=True)
+        if st.session_state.get("supplier_active_page") not in supplier_pages:
+            st.session_state["supplier_active_page"] = "运营总览"
+        for name in supplier_pages:
+            active = st.session_state["supplier_active_page"] == name
+            if st.button(("▏ " if active else "") + name, key="gtms_tree_supplier_" + name,
+                         use_container_width=True, type="primary" if active else "secondary"):
+                st.session_state["supplier_active_page"] = name
+                st.rerun()
+        st.divider()
+        st.caption(user["username"] + " · " + user["role"])
+        if st.button("退出登录 / 切换门户", key="supplier_logout", use_container_width=True):
+            st.session_state.clear()
+            st.rerun()
+    st.title("港后供应商运营工作台")
+    selected = st.session_state["supplier_active_page"]
+    st.subheader(selected)
+    st.caption(supplier_pages[selected])
+    st.info("门户功能框架已开放。供应商数据权限绑定及业务接口尚未启用，当前不读取或修改任何货柜业务数据。")
+    if selected == "运营总览":
+        labels = ["待确认DO", "待确认可提", "可提待约仓", "已约仓待送仓", "已送仓待还空", "LFD风险货柜"]
+        for row_start in (0, 3):
+            for col, label in zip(st.columns(3), labels[row_start:row_start+3]):
+                col.metric(label, "—")
+    st.stop()
+
 def render_sidebar_account():
     from html import escape
     username = escape(str(user["username"]))
@@ -120,6 +159,7 @@ def render_sidebar_account():
         st.markdown(f'<div class="gtms-account"><div class="gtms-avatar">{initial}</div><div class="gtms-account-text"><strong>{username}</strong><span>{role}</span></div></div>', unsafe_allow_html=True)
         if st.button("退出登录", key="logout_user", icon=":material/logout:", use_container_width=True):
             st.session_state.pop("auth_username", None)
+            st.session_state.pop("auth_portal", None)
             st.session_state.pop("gtms_active_module", None)
             st.session_state.pop("sqlite_backup_zip", None)
             st.session_state.pop("sqlite_backup_filename", None)
