@@ -7,7 +7,8 @@ import json
 from zipfile import BadZipFile, ZipFile
 from xml.etree.ElementTree import ParseError
 
-from db_backend import connect
+from db_backend import connect, is_neon
+import streamlit as st
 
 
 REGIONS = {
@@ -151,6 +152,7 @@ def plan_connection(db):
     return conn
 
 
+@st.cache_data(ttl=7200, show_spinner=False)
 def load_plan(db, month, enabled_only=False):
     status = "AND status='已启用'" if enabled_only else ""
     with closing(plan_connection(db)) as conn:
@@ -159,6 +161,7 @@ def load_plan(db, month, enabled_only=False):
         return dict(row) if row else None
 
 
+@st.cache_data(ttl=7200, show_spinner=False)
 def plan_history(db, month):
     with closing(plan_connection(db)) as conn:
         return [dict(row) for row in conn.execute(
@@ -171,7 +174,10 @@ def save_plan(db, month, expected, enabled, demands, rules, note, username):
         raise ValueError("；".join(errors or ["超承诺时请填写缺口处理说明。"]))
     payload = json.dumps(dict(demands=demands, rules=rules, note=note.strip()), ensure_ascii=False)
     with closing(plan_connection(db)) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
+        if is_neon():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("gtms_capacity:"+month,))
+        else:
+            conn.execute("BEGIN IMMEDIATE")
         latest = conn.execute("SELECT MAX(revision) FROM gtms_us_monthly_capacity WHERE month=?",
                               (month,)).fetchone()[0] or 0
         if latest != expected:
@@ -179,6 +185,8 @@ def save_plan(db, month, expected, enabled, demands, rules, note, username):
         conn.execute("INSERT INTO gtms_us_monthly_capacity VALUES (?,?,?,?,?,?)",
                      (month, latest + 1, "已启用" if enabled else "草稿", payload,
                       username, datetime.now(timezone.utc).isoformat()))
+    load_plan.clear()
+    plan_history.clear()
 
 
 def execution(db, containers):
@@ -1113,11 +1121,8 @@ def show_warehouse_delivery_query(containers, periods):
     st.download_button("导出送仓查询 Excel",buffer.getvalue(),file_name=f"实际送仓查询_{start}_{end}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="delivery_query_export")
 
 
-def show_warehouse_capacity(db, user, containers):
-    import pandas as pd
-    import streamlit as st
-    from auth import is_admin
-    st.title("美国港后供应商计划与执行管理")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_annual_plans(db):
     with closing(connect(db)) as conn, conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS gtms_warehouse_annual_plan (
             valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, payload TEXT NOT NULL,
@@ -1126,6 +1131,15 @@ def show_warehouse_capacity(db, user, containers):
         snapshots = {(r[0],r[1]):json.loads(r[2]) for r in conn.execute("SELECT valid_from,valid_to,snapshot FROM gtms_warehouse_annual_template").fetchall()}
         periods = [(r[0],r[1],json.loads(r[2])) for r in conn.execute(
             "SELECT valid_from,valid_to,payload FROM gtms_warehouse_annual_plan ORDER BY valid_from").fetchall()]
+    return snapshots, periods
+
+
+def show_warehouse_capacity(db, user, containers):
+    import pandas as pd
+    import streamlit as st
+    from auth import is_admin
+    st.title("美国港后供应商计划与执行管理")
+    snapshots, periods = read_annual_plans(db)
     cols = ["区域","供应商","供应商类型","原始中标占比","计划占比","产能上限"]
     records = []
     edit, compare, warehouse_compare, delivery_query = st.tabs(["年度计划导入","计划与实际对比","计划与实际占比-到仓","计划与实际送仓查询"])
@@ -1192,6 +1206,7 @@ def show_warehouse_capacity(db, user, containers):
                         conn.execute("INSERT INTO gtms_warehouse_annual_plan VALUES (?,?,?,?,?)",
                             (start.isoformat(),end.isoformat(),json.dumps(clean,ensure_ascii=False),user["username"],datetime.now(timezone.utc).isoformat()))
                         conn.execute("INSERT INTO gtms_warehouse_annual_template VALUES (?,?,?)",(start.isoformat(),end.isoformat(),json.dumps(snapshot,ensure_ascii=False)))
+                    read_annual_plans.clear()
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
