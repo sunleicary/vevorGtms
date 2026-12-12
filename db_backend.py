@@ -1,11 +1,10 @@
-"""SQLite-only database backend. Legacy DATABASE_URL is intentionally ignored."""
+"""Database backend for staged PostgreSQL migration."""
 import os
 import re
 import sqlite3
 
 def database_url():
-    """Legacy API: disabled to prevent accidental PostgreSQL connections."""
-    return ""
+    return os.environ.get("DATABASE_URL", "").strip()
 
 def is_neon():
     return bool(database_url())
@@ -88,7 +87,13 @@ class PgConnection:
             self.close()
 
 def connect(sqlite_path, timeout=30):
-    # Always use SQLite even if old Neon secrets remain configured.
+    url = database_url()
+    if url:
+        import psycopg
+        from psycopg.conninfo import conninfo_to_dict
+        if not conninfo_to_dict(url).get("host", "").endswith(".neon.tech"):
+            raise ValueError("Expected Neon database endpoint")
+        return PgConnection(psycopg.connect(url, connect_timeout=15))
     conn = sqlite3.connect(sqlite_path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     return conn
