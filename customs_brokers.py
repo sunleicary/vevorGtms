@@ -72,14 +72,19 @@ def initialize(conn):
                 conn.execute("UPDATE gtms_customs_broker_sources SET record_count=0 WHERE source_field=? AND source_name=?",(field,old["source_name"]))
     return matched,added
 
-def show_customs_brokers(user,db):
-    st.title("清关行管理")
-    st.caption("清关行主数据 · 整数 broker_id · 增加 / 修改 / 删除 / 查询")
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_master(db):
     with db_connect(db) as conn:
         matched,added=initialize(conn)
         records=[dict(r) for r in conn.execute("""SELECT b.*,COALESCE((SELECT SUM(s.record_count) FROM gtms_customs_broker_sources s WHERE s.broker_id=b.broker_id),0) AS business_count
             FROM gtms_customs_brokers b ORDER BY b.broker_id""").fetchall()]
         sources=[dict(r) for r in conn.execute("SELECT source_field,source_name,broker_id,record_count FROM gtms_customs_broker_sources ORDER BY record_count DESC").fetchall()]
+    return matched,added,records,sources
+
+def show_customs_brokers(user,db):
+    st.title("清关行管理")
+    st.caption("清关行主数据 · 整数 broker_id · 增加 / 修改 / 删除 / 查询")
+    matched,added,records,sources = read_master(db)
     a,b,c=st.columns(3)
     a.metric("清关行数量",len(records))
     b.metric("业务来源名称",len(sources))
@@ -131,6 +136,7 @@ def show_customs_brokers(user,db):
                 conn.execute("""UPDATE gtms_customs_brokers SET broker_name=?,broker_code=?,country_code=?,state_code=?,operating_region_code=?,
                     contact_name=?,email=?,phone=?,aliases=?,enabled=?,notes=? WHERE broker_id=?""",values+(int(choice),))
         st.success("保存成功")
+        read_master.clear()
         st.rerun()
     st.subheader("删除")
     if not options:
@@ -150,4 +156,5 @@ def show_customs_brokers(user,db):
                 return
             conn.execute("DELETE FROM gtms_customs_brokers WHERE broker_id=?",(int(target),))
         st.success("删除成功")
+        read_master.clear()
         st.rerun()
