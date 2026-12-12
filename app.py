@@ -487,16 +487,43 @@ if module == "港后运营工作台-美国":
                     "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"][i],
                 horizontal=True, label_visibility="collapsed", key="gtms_overview_region")
     with date_col:
-        with st.popover("统计日期 · ETA", use_container_width=True):
-            eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_us_workbench_eta_enabled")
-            eta_range = st.date_input("统计日期范围（含起止日）",
-                value=(today_filter - timedelta(days=14), today_filter + timedelta(days=14)),
-                key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
-            st.caption("ETA日期 → 目的港预计卸柜时间 → ETA（计算）")
-        if eta_enabled and len(eta_range) == 2:
-            st.caption(f"{eta_range[0]:%Y-%m-%d} 至 {eta_range[1]:%Y-%m-%d}")
-        elif not eta_enabled:
-            st.caption("全部日期")
+        with st.container(key="gtms_eta_toolbar"):
+            st.markdown("""<style>
+            .st-key-gtms_eta_toolbar [data-testid="stPopover"] button {
+                border:1px solid #cbd5e1!important;border-radius:9px!important;
+                background:#ffffff!important;color:#243b53!important;
+                min-height:36px!important;padding:5px 10px!important;
+                box-shadow:0 1px 2px rgba(15,23,42,.06)!important;
+            }
+            .st-key-gtms_eta_toolbar [data-testid="stPopover"] button p {
+                font-size:12px!important;font-weight:550!important;
+                font-variant-numeric:tabular-nums;white-space:nowrap;
+            }
+            .st-key-gtms_eta_toolbar [data-testid="stPopover"] button:hover {
+                border-color:#0071e3!important;background:#f5f9ff!important;
+            }
+            </style>""", unsafe_allow_html=True)
+            default_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
+            current_range = st.session_state.get("gtms_us_workbench_eta_range", default_range)
+            current_enabled = st.session_state.get("gtms_us_workbench_eta_enabled", True)
+            date_label = ("ETA  ·  " + current_range[0].strftime("%Y/%m/%d") + " – " +
+                          current_range[1].strftime("%Y/%m/%d")) if current_enabled and len(current_range) == 2 else (
+                          "ETA · 请选择日期" if current_enabled else "ETA · 全部日期")
+            with st.popover(date_label, icon=":material/calendar_month:", use_container_width=True):
+                st.markdown("**统计周期**")
+                def set_eta_period(days_before, days_after):
+                    st.session_state["gtms_us_workbench_eta_enabled"] = True
+                    st.session_state["gtms_us_workbench_eta_range"] = (
+                        today_filter - timedelta(days=days_before),
+                        today_filter + timedelta(days=days_after))
+                p1, p2 = st.columns(2)
+                p1.button("前后14天", key="eta_reset_14", on_click=set_eta_period, args=(14,14), use_container_width=True)
+                p2.button("最近30天", key="eta_recent_30", on_click=set_eta_period, args=(29,0), use_container_width=True)
+                eta_enabled = st.checkbox("启用日期筛选", value=True, key="gtms_us_workbench_eta_enabled")
+                eta_range = st.date_input("自定义日期范围",
+                    value=default_range, format="YYYY/MM/DD",
+                    key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
+                st.caption("含起止日 · ETA日期 → 预计卸柜 → ETA（计算）")
 # Apply geographic scope first, then supplier and inclusive ETA.
 df = scope.copy()
 if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
