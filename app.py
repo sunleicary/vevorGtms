@@ -518,13 +518,14 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
     non_us_workbench = module.endswith("非美国")
     today_filter = date.today()
     eta_prefix = "gtms_non_us_workbench" if non_us_workbench else "gtms_us_workbench"
-    overview_names = [None] + (sorted(scope["运营区域选项"].dropna().unique().tolist()) if non_us_workbench else ["新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"])
+    overview_names = [None] + (sorted(scope["目的仓国家"].fillna("").astype(str).str.strip().replace("", "国家未填写").unique().tolist()) if non_us_workbench else ["新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"])
     nav_col, date_col = st.columns([7, 3], vertical_alignment="center")
     with nav_col:
         if page == "运营总览":
-            overview_region_index = st.radio("运营区域视图", list(range(len(overview_names))),
-                format_func=lambda i: overview_names[i] or ("非美国总览" if non_us_workbench else "全美总览"),
-                horizontal=True, label_visibility="collapsed", key="gtms_overview_region_"+module)
+            overview_selected = st.radio("目的仓国家" if non_us_workbench else "运营区域视图", overview_names,
+                format_func=lambda name: name or ("非美国总览" if non_us_workbench else "全美总览"),
+                horizontal=True, label_visibility="collapsed", key="gtms_overview_country_v2" if non_us_workbench else "gtms_overview_region_v2")
+            overview_region_index = overview_names.index(overview_selected)
     with date_col:
         with st.container(key="gtms_eta_toolbar"):
             st.markdown("""<style>
@@ -642,7 +643,12 @@ elif page == "运营总览":
         if i != overview_region_index:
             continue
         with st.container():
-            z = q if name is None else q[q["区域"] == name]
+            if name is None:
+                z = q
+            elif non_us_workbench:
+                z = q[q["目的仓国家"].fillna("").astype(str).str.strip().replace("", "国家未填写").eq(name)]
+            else:
+                z = q[q["区域"].eq(name)]
             st.subheader(name or ("非美国港后运营总览" if non_us_workbench else "美国港后运营总览"))
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
             if code and not non_us_workbench:
