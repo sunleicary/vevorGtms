@@ -3,6 +3,18 @@ import os
 import re
 import sqlite3
 from functools import lru_cache
+from threading import Lock
+from time import perf_counter
+
+_stats_lock = Lock()
+_stats = {'checkouts': 0, 'sql_calls': 0, 'sql_seconds': 0.0}
+def resource_stats():
+    with _stats_lock:
+        return dict(_stats)
+def _record(key, amount=1):
+    with _stats_lock:
+        _stats[key] += amount
+
 from psycopg_pool import ConnectionPool
 
 def database_url():
@@ -32,10 +44,20 @@ class PgCursor:
     def __init__(self, cursor):
         self._cursor = cursor
     def execute(self, query, params=None):
-        self._cursor.execute(_translate(query), params)
+        start = perf_counter()
+        try:
+            self._cursor.execute(_translate(query), params)
+        finally:
+            _record('sql_calls')
+            _record('sql_seconds', perf_counter()-start)
         return self
     def executemany(self, query, params):
-        self._cursor.executemany(_translate(query), params)
+        start = perf_counter()
+        try:
+            self._cursor.executemany(_translate(query), params)
+        finally:
+            _record('sql_calls')
+            _record('sql_seconds', perf_counter()-start)
         return self
     def _wrap(self, values):
         if values is None:
@@ -106,7 +128,9 @@ def connect(sqlite_path, timeout=30):
         if not conninfo_to_dict(url).get("host", "").endswith(".neon.tech"):
             raise ValueError("Expected Neon database endpoint")
         pool = _pool(url)
-        return PgConnection(pool.getconn(timeout=20), pool)
+        conn = pool.getconn(timeout=20)
+        _record('checkouts')
+        return PgConnection(conn, pool)
     raise RuntimeError("DATABASE_URL is required for VevorGTMS 5.3; SQLite fallback disabled")
 
 def read_sql(query, conn, params=None):
