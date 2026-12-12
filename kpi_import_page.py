@@ -37,6 +37,8 @@ def show_monthly_supplier_import(df,user,import_only=False):
                 try:
                     with st.spinner("正在归档全部工作表并核对行数..."):
                         file_id,total=archive.save(conn,payload,upload.name,month,confirmed and month in months)
+                    from monthly_supplier_entry import cached_kpi
+                    cached_kpi.clear()
                     st.session_state["archive_result"]=f"归档成功：批次 {file_id}，{total:,} 行（含表头及空行）"
                     st.rerun()
                 except Exception as exc:
