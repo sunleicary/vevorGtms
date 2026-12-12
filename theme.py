@@ -123,6 +123,21 @@ div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;
 .gtms-version i {display:inline-block;width:6px;height:6px;border-radius:50%;background:#91a9c6}
 [data-testid="stSidebar"] .st-key-logout_user button {min-height:32px;background:transparent;border:1px solid #42546c;color:#dbe5f2;border-radius:8px}
 [data-testid="stSidebar"] .st-key-logout_user button:hover {background:#304762;color:#fff}
+
+/* Sidebar spacing and footer layout correction. */
+[data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .vevor-sidebar-logo) {display:flex!important;flex-direction:column!important;gap:10px!important;min-height:calc(100dvh - 100px)}
+[data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .vevor-sidebar-logo) > :has(.gtms-account) {order:999!important;margin-top:auto!important;flex-shrink:0!important}
+[data-testid="stSidebar"] .st-key-gtms_account_footer {padding:16px 4px 10px!important;min-height:145px!important;flex-shrink:0!important}
+[data-testid="stSidebar"] .st-key-gtms_account_footer [data-testid="stVerticalBlock"] {gap:10px!important;min-height:0!important}
+[data-testid="stSidebar"] .gtms-account {min-height:48px!important;padding:4px!important;box-sizing:border-box;position:static!important}
+[data-testid="stSidebar"] .gtms-account-text {line-height:1.5!important}
+[data-testid="stSidebar"] .gtms-account-text span {display:block;line-height:18px!important}
+[data-testid="stSidebar"] .st-key-logout_user button {min-height:36px!important;margin:0!important;position:static!important;transform:none!important}
+[data-testid="stSidebar"] .gtms-filter-title {display:block!important;line-height:22px!important;padding:12px 0 8px!important;margin:8px 0 4px!important;min-height:42px;box-sizing:border-box}
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] {margin-bottom:5px!important;min-height:20px!important}
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {line-height:20px!important;font-size:13px!important}
+[data-testid="stSidebar"] [data-testid="stCheckbox"] label p {line-height:20px!important;font-size:13px!important}
+[data-testid="stSidebar"] [data-testid="stSelectbox"],[data-testid="stSidebar"] [data-testid="stDateInput"] {margin-bottom:6px!important}
 </style>'''
 
 def _numbered_display(renderer):
