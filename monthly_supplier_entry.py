@@ -91,181 +91,36 @@ def parse_workbook(payload, month):
     book.close()
     return rows, counts
 
-@st.cache_data(ttl=7200, show_spinner=False, max_entries=256)
-def cached_kpi(kind, month=None, supplier=None, region=None):
+import kpi_compact as compact
+
+@st.cache_data(ttl=7200, show_spinner=False, max_entries=128)
+def cached_kpi(kind, month=None):
     with connect() as conn:
-        if kind == "batches":
-            from kpi_archive import batches
-            return batches(conn)
-        if kind == "options":
-            return neon_kpi.options(conn, month)
-        if kind == "regions":
-            return neon_kpi.region_options(conn, month, supplier)
-        if kind == "summary":
-            return neon_kpi.summary(conn, month, supplier, region)
-        raise ValueError("Unknown KPI query")
+        compact.ensure(conn)
+        return compact.batches(conn) if kind=="batches" else compact.results(conn,month)
 
-def show_monthly_supplier_entry(df, user):
-    st.title("港后供应商 KPI 考核｜全球原始数据核对")
-    st.caption("原始文件由系统管理统一导入；本页面仅负责五项业务考核，送仓时效统计排除排柜单号为空的记录。")
-    try:
-        batches = cached_kpi('batches')
-    except Exception as exc:
-        st.error(f"无法读取数据库：{exc}")
-        return
+def show_monthly_supplier_entry(df,user):
+    st.title("港后供应商 KPI 考核")
+    st.caption("仅保存月度绩效统计结果；原始明细请查阅本地 Excel。")
+    batches=cached_kpi("batches")
     if batches.empty:
-        st.info("尚无已导入的全球 KPI 文件。")
+        st.info("尚无汇总结果，请管理员导入原始 Excel 或转换历史批次。")
         return
-    selected = st.selectbox("已导入考核月份", batches["month"].tolist(), key="kpi_global_saved_month")
-    batch = batches[batches["month"].eq(selected)].iloc[0]
-    st.caption(f"来源文件：{batch['source_file']}｜总记录数：{int(batch['row_count']):,}")
-    if is_neon():
-        # Neon: fetch only distinct filter options and five aggregate rows.
-        # No whole-month JSON payload transfer on filter changes.
-        suppliers = cached_kpi('options', selected)
-        supplier_options = ["全部供应商"] + sorted(v for v in suppliers if v)
-        if "" in suppliers:
-            supplier_options.append("未填写港后拖车行")
-        st.markdown("### 考核范围")
-        st.caption("先选择港后拖车供应商，再选择该供应商覆盖的美国区域。默认统计美国全区域。")
-        filter_supplier_col, filter_region_col = st.columns(2, gap="large")
-        with filter_supplier_col:
-            selected_supplier = st.selectbox(
-                "① 港后拖车供应商", supplier_options, key="kpi_global_supplier")
-        supplier_value = (None if selected_supplier == "全部供应商"
-                          else "" if selected_supplier == "未填写港后拖车行"
-                          else selected_supplier)
-        regions = cached_kpi('regions', selected, supplier_value)
-        region_options = ["美国全区域"] + sorted(v for v in regions if v)
-        if "" in regions:
-            region_options.append("未填写区域")
-        region_key = "kpi_global_us_region"
-        if st.session_state.get(region_key) not in region_options:
-            st.session_state[region_key] = "美国全区域"
-        with filter_region_col:
-            selected_region = st.selectbox(
-                "② 美国目的仓物流区域", region_options, key=region_key)
-        region_value = (None if selected_region == "美国全区域"
-                        else "" if selected_region == "未填写区域"
-                        else selected_region)
-        summary, warnings = cached_kpi('summary', selected, supplier_value, region_value)
-    else:
-        with connect() as conn:
-            from kpi_archive import business_rows
-            raw = business_rows(conn, selected, SHEETS)
-        # Apply the same rule to records imported before this release.
-        if not raw.empty:
-            mask = raw["metric"].eq("送仓时效")
-            if mask.any():
-                valid = raw.loc[mask, "payload"].map(
-                    lambda p: bool(str(json.loads(p).get("排柜单号", "")).strip()))
-                raw = raw.loc[~mask | raw.index.isin(valid.index[valid])].copy()
-        # Scope this dashboard to US records and region by 目的仓物流区域.
-        # Supplier attribution must come exclusively from 港后拖车行.
-        if not raw.empty:
-            raw = raw.copy()
-            payloads = raw["payload"].map(json.loads)
-            raw["_country"] = payloads.map(
-                lambda p: str(p.get("目的仓国家", "") or "").strip().upper())
-            raw["_region"] = payloads.map(
-                lambda p: str(p.get("目的仓物流区域", "") or "").strip())
-            raw["_supplier"] = payloads.map(
-                lambda p: str(p.get("港后拖车行", "") or "").strip())
-            us_names = {"美国", "US", "USA", "AMERICA",
-                        "UNITED STATES", "UNITED STATES OF AMERICA"}
-            raw = raw.loc[raw["_country"].isin(us_names)].copy()
-        else:
-            raw = raw.copy()
-            for column in ("_country", "_region", "_supplier"):
-                raw[column] = pd.Series(dtype=str)
-
-        st.markdown("### 考核范围")
-        st.caption("先选择港后拖车供应商，再选择该供应商覆盖的美国区域。默认统计美国全区域。")
-        suppliers = sorted(v for v in raw["_supplier"].unique() if v)
-        supplier_options = ["全部供应商"] + suppliers
-        if raw["_supplier"].eq("").any():
-            supplier_options.append("未填写港后拖车行")
-
-        filter_supplier_col, filter_region_col = st.columns(2, gap="large")
-        with filter_supplier_col:
-            selected_supplier = st.selectbox(
-                "① 港后拖车供应商", supplier_options, key="kpi_global_supplier")
-        if selected_supplier == "未填写港后拖车行":
-            supplier_raw = raw.loc[raw["_supplier"].eq("")].copy()
-        elif selected_supplier == "全部供应商":
-            supplier_raw = raw
-        else:
-            supplier_raw = raw.loc[raw["_supplier"].eq(selected_supplier)].copy()
-
-        region_options = ["美国全区域"] + sorted(
-            v for v in supplier_raw["_region"].unique() if v)
-        if supplier_raw["_region"].eq("").any():
-            region_options.append("未填写区域")
-        # Clear a stale region when changing suppliers, so the widget always has
-        # a valid selection for the newly chosen supplier.
-        region_key = "kpi_global_us_region"
-        if st.session_state.get(region_key) not in region_options:
-            st.session_state[region_key] = "美国全区域"
-        with filter_region_col:
-            selected_region = st.selectbox(
-                "② 美国目的仓物流区域", region_options, key=region_key)
-        if selected_region == "美国全区域":
-            visible_raw = supplier_raw
-        elif selected_region == "未填写区域":
-            visible_raw = supplier_raw.loc[supplier_raw["_region"].eq("")].copy()
-        else:
-            visible_raw = supplier_raw.loc[
-                supplier_raw["_region"].eq(selected_region)].copy()
-        summary, warnings = summarize(visible_raw)
-    st.markdown("### 五项考核指标汇总")
-    st.caption(f"考核月份：{selected}　｜　供应商：{selected_supplier}　｜　区域：{selected_region}")
-    # Top-line operational scorecards: each metric is calculated independently
-    # from the same supplier/region-filtered rows as the detailed summary.
-    metric_cols = st.columns(5, gap="small")
-    for col, row in zip(metric_cols, summary.to_dict("records")):
-        with col:
-            with st.container(border=True):
-                st.caption(row["指标"])
-                st.metric("达标率", row["指标值"])
-                st.caption(f'考核 {row["考核期间总记录数"]:,} 条 · 不达标 {row["考核不达标记录数"]:,} 条')
-    st.dataframe(
-        summary, hide_index=True, use_container_width=True,
-        column_config={
-            "指标": st.column_config.TextColumn("指标", width="medium"),
-            "考核期间总记录数": st.column_config.NumberColumn("考核期间总记录数", format="%d"),
-            "考核不达标记录数": st.column_config.NumberColumn("考核不达标记录数", format="%d"),
-            "供应商无责记录数": st.column_config.NumberColumn("供应商无责记录数", format="%d"),
-            "指标值": st.column_config.TextColumn("指标值（达标率）", width="medium"),
-        })
-    with st.expander("查看考核规则与计算公式"):
-        st.markdown("**达标率 = 1 −（不达标记录数 − 供应商无责记录数）÷ 考核期间总记录数**")
-        st.caption("港后提柜：超LFD天数 > 0；送仓准时率：送仓时效 > 时效标准；其他时效指标按各自实际时效与标准时效比较。供应商无责仅计入不达标且运营判责为「车队无责」的记录。")
-    for warning in dict.fromkeys(warnings):
+    month=st.selectbox("考核月份",batches.month.tolist())
+    data=cached_kpi("results",month)
+    suppliers=sorted(data.supplier.unique())
+    supplier=st.selectbox("港后拖车供应商",[None]+suppliers,format_func=lambda x:"全部供应商" if x is None else x or "未填写港后拖车行")
+    if supplier is not None:
+        data=data.loc[data.supplier.eq(supplier)]
+    regions=sorted(data.region.unique())
+    region=st.selectbox("美国目的仓物流区域",[None]+regions,format_func=lambda x:"美国全区域" if x is None else x or "未填写区域")
+    if region is not None:
+        data=data.loc[data.region.eq(region)]
+    summary,warnings=compact.summary(data)
+    for col,row in zip(st.columns(5),summary.to_dict("records")):
+        col.metric(row["指标"],row["指标值"])
+    st.dataframe(summary,hide_index=True,use_container_width=True)
+    for warning in warnings:
         st.warning(warning)
-    st.markdown("### 考核明细核对")
-    tabs = st.tabs(SHEETS)
-    for tab, metric in zip(tabs, SHEETS):
-        with tab:
-            total = int(summary.loc[
-                summary["指标"].eq(metric), "考核期间总记录数"].iloc[0])
-            if is_neon():
-                # Retrieve only the selected month/supplier/region/metric,
-                # but return every matching detail row without pagination.
-                with connect() as conn:
-                    part = neon_kpi.all_details(
-                        conn, selected, metric, supplier_value, region_value)
-            else:
-                part = visible_raw[visible_raw["metric"].eq(metric)]
-            records = [json.loads(v) if isinstance(v, str) else v
-                       for v in part["payload"]]
-            detail = pd.DataFrame(records)
-            detail.insert(0, "序列号", range(1, len(detail) + 1))
-            detail.insert(1, "Excel原始行号", part["source_row"].tolist())
-            st.caption(f"匹配 {total:,} 条｜显示全部 {len(detail):,} 条")
-            st.dataframe(detail, hide_index=True, use_container_width=True, height=540)
-            st.download_button(
-                "导出全部明细 CSV",
-                detail.to_csv(index=False).encode("utf-8-sig"),
-                file_name=f"{selected}_{metric}_美国筛选全部明细.csv",
-                mime="text/csv", key=f"kpi_global_export_{metric}")
-    st.caption("当前数据后端：" + ("Neon PostgreSQL（云端持久化）" if is_neon() else "SQLite（本地临时存储）"))
+    st.caption("达标率 = 1 −（不达标记录数 − 供应商无责记录数）÷ 考核期间总记录数；总体按记录数汇总。")
+    st.download_button("导出绩效汇总 CSV",summary.to_csv(index=False).encode("utf-8-sig"),file_name=f"{month}_KPI.csv")
