@@ -107,7 +107,7 @@ def connect(sqlite_path, timeout=30):
             raise ValueError("Expected Neon database endpoint")
         pool = _pool(url)
         return PgConnection(pool.getconn(timeout=20), pool)
-    raise RuntimeError("DATABASE_URL is required for VevorGTMS 5.1; SQLite fallback disabled")
+    raise RuntimeError("DATABASE_URL is required for Vevor 6.0; SQLite fallback disabled")
 
 def read_sql(query, conn, params=None):
     import pandas as pd
