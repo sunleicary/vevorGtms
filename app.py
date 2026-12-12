@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-6":
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-7":
     reload(auth)
 from auth import login_gate, manage_users, change_own_password, manage_roles, permitted_modules, is_admin
 from database_backup import show_database_backup
@@ -191,10 +191,6 @@ if module not in allowed_modules:
     st.error("当前账号无权访问此模块。")
     st.stop()
 
-if page == "港前供应商绩效管理":
-    st.title(page)
-    st.info("功能建设中。将使用国际物流服务商KPI统一原始数据中心；考核规则尚待确认。")
-    st.stop()
 
 if page == "国际物流服务商KPI数据导入":
     from kpi_import_page import show_monthly_supplier_import
