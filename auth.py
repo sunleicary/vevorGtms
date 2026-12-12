@@ -183,7 +183,7 @@ def current_user():
 @st.cache_resource(show_spinner=False)
 def initialize_auth(schema_version):
     if not bootstrap():
-        raise RuntimeError('Administrator initialization required')
+        return False
     ensure_roles()
     return True
 
@@ -191,7 +191,9 @@ def initialize_auth(schema_version):
 def login_gate():
     try:
         ready = initialize_auth(MENU_SCHEMA_VERSION)
-        user = current_user()
+        if not ready:
+            initialize_auth.clear()
+        user = current_user() if ready else None
     except (psycopg.OperationalError, sqlite3.OperationalError, PoolTimeout, RuntimeError) as exc:
         # Authentication must fail closed: never switch to a local credential DB.
         # Do not render database URLs, usernames, or driver exception text.
