@@ -108,7 +108,19 @@ def grid(data, key="default"):
                        file_name="港后货柜查询.csv", mime="text/csv",
                        key=f"download_csv_{key}")
 
+if st.query_params.get('pod'):
+    from electronic_pod import driver_page
+    driver_page(st.query_params.get('pod'))
+    st.stop()
+
 user = login_gate()
+if st.query_params.get('pod_admin') == '1':
+    if not is_admin(user):
+        st.error('Access denied')
+    else:
+        from electronic_pod import admin_page
+        admin_page(user)
+    st.stop()
 
 supplier_pages = auth.SUPPLIER_PAGES
 SUPPLIER_GROUP = auth.SUPPLIER_GROUP
