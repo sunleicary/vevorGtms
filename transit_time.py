@@ -1,6 +1,7 @@
 import re
 import pandas as pd
 import streamlit as st
+import altair as alt
 
 TRANSIT_SCHEMA_VERSION = "2026.12.11-dashboard-1"
 
@@ -44,6 +45,25 @@ def summary(z, metrics=METRICS):
             row[m+"有效柜量"] = int(x[m].count())
         rows.append(row)
     return pd.DataFrame(rows)
+
+def polished_trend(values):
+    frame = values.rename_axis("期间").reset_index().melt(id_vars="期间", var_name="区域", value_name="平均天数").dropna(subset=["平均天数"])
+    palette = ["#0071e3","#30a46c","#a78bfa","#e69b36","#36a6b9","#db718b","#1d1d1f"]
+    order = list(values.columns)
+    base = alt.Chart(frame).encode(
+        x=alt.X("期间:O", title=None, sort=list(values.index), axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+        y=alt.Y("平均天数:Q", title="天", scale=alt.Scale(zero=True)),
+        color=alt.Color("区域:N", scale=alt.Scale(domain=order, range=palette[:len(order)]), legend=alt.Legend(orient="bottom", title=None, columns=3)),
+        tooltip=[alt.Tooltip("期间:O"),alt.Tooltip("区域:N"),alt.Tooltip("平均天数:Q",format=".1f")])
+    chart = (base.mark_line(strokeWidth=2.2) + base.mark_circle(size=45)).properties(height=280)
+    st.altair_chart(chart.configure_view(stroke=None).configure_axis(gridColor="#ececf0", domain=False, tickColor="#dedee4", labelColor="#6e6e73", titleColor="#6e6e73"), use_container_width=True, theme=None)
+
+def polished_bars(series, color, unit):
+    frame=series.rename_axis("区域").reset_index(name="数值").dropna(subset=["数值"])
+    base=alt.Chart(frame).encode(x=alt.X("区域:N",sort=list(series.index),title=None,axis=alt.Axis(labelAngle=-25)),y=alt.Y("数值:Q",title=unit,scale=alt.Scale(zero=True)),tooltip=["区域:N",alt.Tooltip("数值:Q",format=",.0f" if unit=="柜" else ".1f")])
+    bars=base.mark_bar(color=color,cornerRadiusTopLeft=5,cornerRadiusTopRight=5,size=26)
+    labels=base.mark_text(dy=-8,color="#3a3a40",fontSize=11).encode(text=alt.Text("数值:Q",format=",.0f" if unit=="柜" else ".1f"))
+    st.altair_chart((bars+labels).properties(height=230).configure_view(stroke=None).configure_axis(gridColor="#ececf0",domain=False,labelColor="#6e6e73"),use_container_width=True,theme=None)
 
 def show_transit_time(data, region_fn, us_fn, include_return=False):
     metrics = METRICS + (["送仓至还空时效", "港后完整作业时效", "全生命周期时效"] if include_return else [])
@@ -142,11 +162,11 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
         with left:
             with st.container(border=True):
                 st.markdown("**各区域有效柜量（柜）**")
-                st.bar_chart(regional["有效柜量"], color="#3578B8")
+                polished_bars(regional["有效柜量"], "#0071e3", "柜")
         with right:
             with st.container(border=True):
                 st.markdown("**各区域平均港后送仓时效（天）**")
-                st.bar_chart(regional["平均港后时效"], color="#159A91")
+                polished_bars(regional["平均港后时效"], "#30a46c", "天")
         st.markdown("#### 区域时效汇总")
         if include_return:
             columns = {
@@ -179,7 +199,7 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             samples["美国合计"] = samples.sum(axis=1)
             values.index.name = samples.index.name = "月份"
             if values.notna().any().any():
-                st.line_chart(values, height=280)
+                polished_trend(values)
             st.dataframe(values.round(1),use_container_width=True)
             with st.expander("查看有效柜量"):
                 st.dataframe(samples,use_container_width=True)
@@ -203,7 +223,7 @@ def show_transit_time(data, region_fn, us_fn, include_return=False):
             values.index.name = "季度"
             trend = values[REGIONS+["美国合计（平均天数）"]]
             if trend.notna().any().any():
-                st.line_chart(trend, height=280)
+                polished_trend(trend)
             st.dataframe(values.round(1), use_container_width=True)
             st.download_button("导出"+title+"季度"+"汇总 CSV", values.round(1).to_csv().encode("utf-8-sig"), slug+"_"+"quarterly"+"_summary.csv", "text/csv", key="transit_summary_"+slug+"季度"+str(include_return))
     with tabs[3]:
