@@ -8,7 +8,8 @@ from db_backend import connect as db_connect, is_neon
 
 STATUSES=("待分配","已分配待确认","供应商已确认","供应商拒绝","已取消")
 
-def read_assignments(db):
+@st.cache_data(ttl=7200, show_spinner=False)
+def initialize_assignments(db):
     with closing(db_connect(db)) as conn, conn:
         if not is_neon():
             conn.execute("BEGIN IMMEDIATE")
@@ -25,6 +26,11 @@ def read_assignments(db):
             fields = conn.execute("PRAGMA table_info(gtms_postport_do_assignments)").fetchall()
             if not any(field["name"] == "planned_pickup" for field in fields):
                 conn.execute("ALTER TABLE gtms_postport_do_assignments ADD COLUMN planned_pickup TEXT NOT NULL DEFAULT ''")
+
+@st.cache_data(ttl=7200, show_spinner=False)
+def read_assignments(db):
+    initialize_assignments(db)
+    with db_connect(db) as conn:
         return {row["order_no"]: dict(row) for row in conn.execute(
             "SELECT * FROM gtms_postport_do_assignments")}
 
@@ -142,6 +148,7 @@ def show_do_assignment(user, db, containers):
                             saved+=max(0,result.rowcount)
                     st.session_state.pop("do_bulk_preview",None)
                     st.success(f"成功创建 {saved} 条DO分配；{len(rows)-saved} 条已有记录未覆盖。")
+                    read_assignments.clear()
                     st.rerun()
     st.divider()
     st.subheader("新增 / 修改 DO分配")
@@ -177,5 +184,6 @@ def show_do_assignment(user, db, containers):
               assigned_by=excluded.assigned_by,confirmed_at=excluded.confirmed_at,notes=excluded.notes,planned_pickup=excluded.planned_pickup""",
               (order,str(source["箱号"]),supplier,status,now,user.get("username",""),confirmed,notes.strip(),pickup_date.isoformat() if pickup_date else ""))
         st.success("DO分配已保存")
+        read_assignments.clear()
         st.rerun()
     st.caption("「供应商已确认」应在收到实际确认后由运营人员记录；当前页面不向供应商自动发送DO。")
