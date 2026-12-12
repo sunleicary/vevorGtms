@@ -505,15 +505,25 @@ with st.sidebar:
             eta_range = st.date_input("ETA范围（含起止日）", value=default_eta_range, key=eta_range_key)
 
 if module == "港后运营工作台-美国":
-    date_col, toggle_col = st.columns([3, 1])
-    with toggle_col:
-        eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_us_workbench_eta_enabled")
+    today_filter = date.today()
+    nav_col, date_col = st.columns([7, 3], vertical_alignment="center")
+    with nav_col:
+        if page == "运营总览":
+            overview_region_index = st.radio("运营区域视图", list(range(7)),
+                format_func=lambda i: ["全美总览", "新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB",
+                    "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"][i],
+                horizontal=True, label_visibility="collapsed", key="gtms_overview_region")
     with date_col:
-        today_filter = date.today()
-        eta_range = st.date_input("统计日期范围（ETA，含起止日）",
-            value=(today_filter - timedelta(days=14), today_filter + timedelta(days=14)),
-            key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
-    st.caption("统计日期：ETA日期 → 目的港预计卸柜时间 → ETA（计算）。")
+        with st.popover("统计日期 · ETA", use_container_width=True):
+            eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_us_workbench_eta_enabled")
+            eta_range = st.date_input("统计日期范围（含起止日）",
+                value=(today_filter - timedelta(days=14), today_filter + timedelta(days=14)),
+                key="gtms_us_workbench_eta_range", disabled=not eta_enabled)
+            st.caption("ETA日期 → 目的港预计卸柜时间 → ETA（计算）")
+        if eta_enabled and len(eta_range) == 2:
+            st.caption(f"{eta_range[0]:%Y-%m-%d} 至 {eta_range[1]:%Y-%m-%d}")
+        elif not eta_enabled:
+            st.caption("全部日期")
 # Apply geographic scope first, then supplier and inclusive ETA.
 df = scope.copy()
 if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
@@ -583,10 +593,10 @@ elif page == "全美港后供应商总览":
     show_supplier_overview(df, grid)
 elif page == "运营总览":
     names = [None, "新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"]
-    tabs = st.tabs(["🇺🇸 全美总览", "🗽 新泽西 NJ", "🚢 萨凡纳 SAV", "⚓ 洛杉矶 LA/LB",
-                    "🚛 休斯顿 HOU", "🚆 芝加哥 CHI", "🏭 亚特兰大 ATL"])
-    for i, (tab, name) in enumerate(zip(tabs, names)):
-        with tab:
+    for i, name in enumerate(names):
+        if i != overview_region_index:
+            continue
+        with st.container():
             z = q if name is None else q[q["区域"] == name]
             st.subheader(name or "美国港后运营总览")
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
