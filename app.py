@@ -175,6 +175,7 @@ with st.sidebar:
     # Tree navigation: expand/collapse first-level groups and click child pages.
     icons = {domain: f"{i:02d}" for i, domain in enumerate(navigation, 1)}
     short_labels = {
+        "港后LFD智能预警管理": "智能LFD预警与自动催办",
         "港口与铁路到站动态监控中心-美国": "到港 / 到站监控 · 美国",
         "港口与铁路到站动态监控中心-加拿大": "到港 / 到站监控 · 加拿大",
         "港口与铁路到站动态监控中心-澳洲": "到港 / 到站监控 · 澳洲",
