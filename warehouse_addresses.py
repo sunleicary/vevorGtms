@@ -91,4 +91,6 @@ def show_address_import(user,db):
                          "；原始备注："+source["备注"],current_record["warehouse_id"]))
                     count+=max(0,result_update.rowcount)
             st.success(f"已补充 {count} 个仓库地址；其余保留核对，不覆盖。")
+            from warehouses import read_master
+            read_master.clear()
             st.rerun()
