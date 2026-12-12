@@ -19,7 +19,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           python3 - <<'PY'
-          import os, time, psycopg, socket
+          import os, time, psycopg, socket, ssl
           from psycopg.conninfo import conninfo_to_dict
           url = os.environ.get("DATABASE_URL")
           if not url:
@@ -43,6 +43,11 @@ jobs:
                   print('PostgreSQL SSL negotiation:', status, flush=True)
                   if reply != b'S':
                       raise ConnectionError('PostgreSQL endpoint did not accept SSLRequest')
+                  context = ssl.create_default_context()
+                  with context.wrap_socket(sock, server_hostname=host) as tls:
+                      print('Verified TLS handshake:', tls.version(), flush=True)
+              print('Endpoint type:', 'pooled' if '-pooler.' in host else 'direct', flush=True)
+              print('Channel binding:', cfg.get('channel_binding', 'driver default'), flush=True)
               print('Checking PostgreSQL authentication and TLS', flush=True)
               start = time.monotonic()
               with psycopg.connect(url, connect_timeout=15) as conn:
@@ -68,6 +73,8 @@ jobs:
                       reason = "Hostname/TLS mismatch"
                   elif "authentication" in msg or "password" in msg:
                       reason = "Authentication failure"
+              if isinstance(exc, ssl.SSLError):
+                  reason = "Verified TLS handshake failed"
               print("Test failed:", type(exc).__name__, "SQLSTATE:", getattr(exc, "sqlstate", None), "Reason:", reason, flush=True)
               raise SystemExit(1) from None
           PY
