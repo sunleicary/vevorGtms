@@ -1,0 +1,17 @@
+name: Resource 5.3 checks
+on:
+  push:
+    branches: [performance/5.3]
+  pull_request:
+    branches: [main]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q .
+      - run: python -c "import db_backend, postport_do_assignment, monthly_capacity, contract_rates, monthly_supplier_entry, kpi_import_page, warehouses, shipping_lines, customs_brokers, drayage_master, database_status"
