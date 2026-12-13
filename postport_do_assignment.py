@@ -50,8 +50,9 @@ def show_do_assignment(user, db, containers):
     a.metric("业务货柜",len(view))
     b.metric("已创建DO分配",sum(v["status"]!="已取消" for v in existing.values()))
     c.metric("待分配",int(view["DO状态"].eq("待分配").sum()))
-    statuses=st.multiselect("DO状态筛选",STATUSES,default=list(STATUSES))
-    query=st.text_input("搜索排柜单号、箱号或拖车商")
+    with st.expander("筛选条件", expanded=False):
+        statuses=st.multiselect("DO状态筛选",STATUSES,default=list(STATUSES))
+        query=st.text_input("搜索排柜单号、箱号或拖车商")
     filtered=view[view["DO状态"].isin(statuses)]
     if query:
         mask=filtered.astype(str).apply(lambda c:c.str.contains(query,case=False,regex=False)).any(axis=1)
