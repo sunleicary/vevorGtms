@@ -41,10 +41,12 @@ def show_global_logistics(df):
     .st-key-global_command_filters [data-testid="stNumberInput"] button {min-height:34px!important}
     </style>""")
     with st.expander("筛选条件", expanded=False):
-        a, b, c = st.columns([1, 2.15, 1.25], vertical_alignment="bottom")
+        a, b = st.columns([1, 2.15], vertical_alignment="bottom")
         year = a.number_input("发运年度", min_value=2000, max_value=2100, value=2026, step=1, help="按计划发运年度（ETDDATE）筛选")
         period = b.date_input("计划发运日期范围", value=(date(year,1,1),date(year,12,31)), min_value=date(year,1,1),max_value=date(year,12,31),key=f"global_period_{year}",format="YYYY/MM/DD",help="按 ETDDATE 统计，包含起止日期")
-        cutoff = c.date_input("状态统计截止日", value=date.today(),format="YYYY/MM/DD")
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    cutoff = datetime.now(ZoneInfo("America/New_York")).date()
     if not isinstance(period,(tuple,list)) or len(period)!=2:
         st.info("请选择完整的起止日期"); return
     try:
