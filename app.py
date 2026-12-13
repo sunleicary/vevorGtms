@@ -853,71 +853,72 @@ elif page == "运营总览":
                             st.caption(f"符合条件 {len(details):,} 柜")
                             grid(details, key=f"overview_vendor_lfd_detail_{i}")
 
-            st.markdown("### 📊 区域业务与拖车商分配")
-            chart_left, chart_right = st.columns([1, 1], gap="large")
-            with chart_left:
-                with st.container(border=True):
-                    st.markdown("#### 各区域总业务柜量")
-                    volume = z["区域"].value_counts().sort_values(ascending=True)
-                    if volume.empty:
-                        st.info("当前范围内暂无货柜记录")
-                    else:
-                        st.bar_chart(volume, horizontal=True, height=240,
-                                     x_label="柜量", y_label="运营区域")
-            with chart_right:
-                with st.container(border=True):
-                    st.markdown("#### 各区域港后拖车商占比")
-                    share_data = z[["区域", "港后拖车行"]].copy()
-                    share_data["港后拖车行"] = share_data["港后拖车行"].fillna("").astype(str).str.strip()
-                    share_data.loc[share_data["港后拖车行"].eq(""), "港后拖车行"] = "未分配/未记录"
-                    counts = pd.crosstab(share_data["区域"], share_data["港后拖车行"])
-                    if counts.empty:
-                        st.info("当前范围内暂无货柜记录")
-                    else:
-                        shares = counts.div(counts.sum(axis=1), axis=0).mul(100).round(2)
-                        chart_rows = (counts.stack().rename("柜量").to_frame()
-                                      .join(shares.stack().rename("占比"))
-                                      .reset_index().rename(columns={"港后拖车行": "港后拖车商"}))
-                        chart_rows["区域总柜量"] = chart_rows.groupby("区域")["柜量"].transform("sum")
-                        chart_rows["图上标签"] = chart_rows.apply(
-                            lambda row: f'{int(row["柜量"]):,}柜 · {row["占比"]:.1f}%',
-                            axis=1)
-                        base_encoding = {
-                            "y": {"field": "区域", "type": "nominal", "title": "运营区域",
-                                  "sort": list(counts.index)},
-                            "x": {"field": "占比", "type": "quantitative", "stack": "zero",
-                                  "title": "占比 (%)", "scale": {"domain": [0, 100]}},
-                            "color": {"field": "港后拖车商", "type": "nominal",
-                                      "legend": {"orient": "bottom", "title": "港后拖车商"}},
-                            "order": {"field": "港后拖车商", "type": "nominal"},
-                            "tooltip": [
-                                {"field": "区域", "type": "nominal"},
-                                {"field": "港后拖车商", "type": "nominal"},
-                                {"field": "柜量", "type": "quantitative", "format": ","},
-                                {"field": "占比", "type": "quantitative", "format": ".2f", "title": "占比 (%)"},
-                                {"field": "区域总柜量", "type": "quantitative", "format": ","},
-                            ],
-                        }
-                        st.vega_lite_chart({
-                            "data": {"values": chart_rows.to_dict("records")},
-                            "height": 220,
-                            "layer": [
-                                {"mark": {"type": "bar", "cornerRadiusEnd": 2},
-                                 "encoding": base_encoding},
-                                {"transform": [{"filter": "datum['占比'] >= 13"}],
-                                 "mark": {"type": "text", "color": "white", "fontSize": 10,
-                                          "fontWeight": "bold", "baseline": "middle"},
-                                 "encoding": {
-                                     "y": base_encoding["y"],
-                                     "x": base_encoding["x"],
-                                     "detail": {"field": "港后拖车商", "type": "nominal"},
-                                     "order": base_encoding["order"],
-                                     "text": {"field": "图上标签", "type": "nominal"},
-                                 }},
-                            ],
-                            "view": {"stroke": None},
-                        }, use_container_width=True, key=f"overview_supplier_share_{i}")
-                        st.caption("色块显示柜量与占比；占比不足13%的色块请悬停查看，避免标签重叠。")
+            if non_us_workbench:
+                st.markdown("### 📊 区域业务与拖车商分配")
+                chart_left, chart_right = st.columns([1, 1], gap="large")
+                with chart_left:
+                    with st.container(border=True):
+                        st.markdown("#### 各区域总业务柜量")
+                        volume = z["区域"].value_counts().sort_values(ascending=True)
+                        if volume.empty:
+                            st.info("当前范围内暂无货柜记录")
+                        else:
+                            st.bar_chart(volume, horizontal=True, height=240,
+                                         x_label="柜量", y_label="运营区域")
+                with chart_right:
+                    with st.container(border=True):
+                        st.markdown("#### 各区域港后拖车商占比")
+                        share_data = z[["区域", "港后拖车行"]].copy()
+                        share_data["港后拖车行"] = share_data["港后拖车行"].fillna("").astype(str).str.strip()
+                        share_data.loc[share_data["港后拖车行"].eq(""), "港后拖车行"] = "未分配/未记录"
+                        counts = pd.crosstab(share_data["区域"], share_data["港后拖车行"])
+                        if counts.empty:
+                            st.info("当前范围内暂无货柜记录")
+                        else:
+                            shares = counts.div(counts.sum(axis=1), axis=0).mul(100).round(2)
+                            chart_rows = (counts.stack().rename("柜量").to_frame()
+                                          .join(shares.stack().rename("占比"))
+                                          .reset_index().rename(columns={"港后拖车行": "港后拖车商"}))
+                            chart_rows["区域总柜量"] = chart_rows.groupby("区域")["柜量"].transform("sum")
+                            chart_rows["图上标签"] = chart_rows.apply(
+                                lambda row: f'{int(row["柜量"]):,}柜 · {row["占比"]:.1f}%',
+                                axis=1)
+                            base_encoding = {
+                                "y": {"field": "区域", "type": "nominal", "title": "运营区域",
+                                      "sort": list(counts.index)},
+                                "x": {"field": "占比", "type": "quantitative", "stack": "zero",
+                                      "title": "占比 (%)", "scale": {"domain": [0, 100]}},
+                                "color": {"field": "港后拖车商", "type": "nominal",
+                                          "legend": {"orient": "bottom", "title": "港后拖车商"}},
+                                "order": {"field": "港后拖车商", "type": "nominal"},
+                                "tooltip": [
+                                    {"field": "区域", "type": "nominal"},
+                                    {"field": "港后拖车商", "type": "nominal"},
+                                    {"field": "柜量", "type": "quantitative", "format": ","},
+                                    {"field": "占比", "type": "quantitative", "format": ".2f", "title": "占比 (%)"},
+                                    {"field": "区域总柜量", "type": "quantitative", "format": ","},
+                                ],
+                            }
+                            st.vega_lite_chart({
+                                "data": {"values": chart_rows.to_dict("records")},
+                                "height": 220,
+                                "layer": [
+                                    {"mark": {"type": "bar", "cornerRadiusEnd": 2},
+                                     "encoding": base_encoding},
+                                    {"transform": [{"filter": "datum['占比'] >= 13"}],
+                                     "mark": {"type": "text", "color": "white", "fontSize": 10,
+                                              "fontWeight": "bold", "baseline": "middle"},
+                                     "encoding": {
+                                         "y": base_encoding["y"],
+                                         "x": base_encoding["x"],
+                                         "detail": {"field": "港后拖车商", "type": "nominal"},
+                                         "order": base_encoding["order"],
+                                         "text": {"field": "图上标签", "type": "nominal"},
+                                     }},
+                                ],
+                                "view": {"stroke": None},
+                            }, use_container_width=True, key=f"overview_supplier_share_{i}")
+                            st.caption("色块显示柜量与占比；占比不足13%的色块请悬停查看，避免标签重叠。")
             if not z.empty:
                 with st.expander("🔎 区域柜量及港后拖车商占比 · 条件查询", expanded=False):
                     st.caption("在当前 ETA、区域和拖车商全局筛选范围内进一步查询；占比以所选区域的全部货柜为分母。")
