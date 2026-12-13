@@ -614,8 +614,7 @@ with (nullcontext() if (arrival_monitor or workbench_filter) else st.expander("�
         if page in ("港后运营驾驶舱", "今日运营待办", "货柜全生命周期监控", "未来14天运营压力预测", "港后供应商运营分析", "海外仓接收与送仓分析", "LFD及异常费用风险"):
             st.caption("当前视图使用全量台账，ETA范围不限制运营风险。")
         eta_enabled = True
-        eta_range = st.date_input("ETA范围（含起止日）", value=default_range,
-                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_range")
+        eta_range = default_range
     else:
         eta_enabled = True if arrival_monitor else st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_filter_eta_enabled")
         eta_range = None
@@ -648,13 +647,9 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
                 horizontal=True, label_visibility="collapsed", key="gtms_overview_country_v2" if non_us_workbench else "gtms_overview_region_v2")
             overview_region_index = overview_names.index(overview_selected)
     with date_col:
-        if not eta_enabled:
-            date_label = "ETA · 全部日期"
-        elif eta_range is not None and len(eta_range) == 2:
-            date_label = f"ETA · {eta_range[0]:%Y/%m/%d} – {eta_range[1]:%Y/%m/%d}"
-        else:
-            date_label = "ETA · 请选择完整日期范围"
-        st.caption(date_label)
+        eta_range = st.date_input("ETA日期区间", value=default_range,
+                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_range",
+                                  label_visibility="collapsed")
 if page == "货柜详情":
     # Standalone detail defaults to all countries; workbench entries retain their geographic scope.
     default_rows = detail_all.loc[detail_all.index.isin(scope.index)].copy() if module in ("港后运营工作台-美国", "港后运营工作台-非美国") else detail_all.copy()
