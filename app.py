@@ -545,8 +545,7 @@ if page == "运营总览" and module == "港后运营工作台-美国":
     workbench_actual = capacity_execution(DB, df.loc[df["目的仓国家"].map(is_us_country)])
 # Shared sidebar filters for operational reports. Always use post-port supplier field.
 # The date range is inclusive; missing/invalid ETA is excluded only when a range is enabled.
-with st.sidebar:
-    st.markdown('<div class="gtms-filter-title">运营数据筛选</div>', unsafe_allow_html=True)
+with st.expander("筛选条件 · 运营数据", expanded=False):
     # Keep a global option, but default to all US destinations.
     us_mask = df["目的仓国家"].map(is_us_country)
     country_names = df["目的仓国家"].fillna("").astype(str).str.strip()
