@@ -810,6 +810,20 @@ elif page == "运营总览":
                                 todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
                             todo_rows = todo_rows.sort_values("供应商")
                             st.caption(f"当前明细 {len(todo_rows):,} 柜；LFD今日到期且缺少实际提柜记录，需核实。")
+                        elif todo_choice in ["送仓超期", "还空超期"]:
+                            due_col = "预约日期" if todo_choice == "送仓超期" else "还空计划日期"
+                            todo_rows["超期天数"] = (todo_today - todo_rows[due_col]).dt.days
+                            warehouse_summary = (todo_rows.groupby("仓库", dropna=False)
+                                .agg(超期柜量=("超期天数", "size"), 最大超期天数=("超期天数", "max"))
+                                .reset_index().rename(columns={"仓库": "海外仓"})
+                                .sort_values(["超期柜量", "最大超期天数", "海外仓"], ascending=[False, False, True]))
+                            st.markdown("##### 按海外仓汇总")
+                            st.dataframe(warehouse_summary, hide_index=True, use_container_width=True)
+                            warehouse_choice = st.selectbox("查看海外仓超期货柜", ["全部海外仓"] + warehouse_summary["海外仓"].tolist(), key=f"overview_todo_wh_{i}_{due_col}")
+                            if warehouse_choice != "全部海外仓":
+                                todo_rows = todo_rows.loc[todo_rows["仓库"].eq(warehouse_choice)]
+                            todo_rows = todo_rows.sort_values(["仓库", "超期天数"], ascending=[True, False])
+                            st.caption(f"当前明细 {len(todo_rows):,} 柜；按台账计划日期判断超期，缺少实际节点记录需核实。")
                         operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
                 st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
