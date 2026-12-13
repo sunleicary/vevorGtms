@@ -613,7 +613,7 @@ with (nullcontext() if (arrival_monitor or workbench_filter) else do_filter if d
         non_us_workbench = module.endswith("非美国")
         today_filter = date.today()
         eta_prefix = "gtms_non_us_workbench" if non_us_workbench else "gtms_us_workbench"
-        default_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
+        default_range = default_arrival_eta_range(today_filter)
         if page in ("港后运营驾驶舱", "今日运营待办", "货柜全生命周期监控", "未来14天运营压力预测", "港后供应商运营分析", "海外仓接收与送仓分析", "LFD及异常费用风险"):
             st.caption("当前视图使用全量台账，ETA范围不限制运营风险。")
         eta_enabled = True
@@ -653,7 +653,7 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
         eta_label_col, eta_input_col = st.columns([1, 3], vertical_alignment="center")
         eta_label_col.markdown("**ETA日期区间**")
         eta_range = eta_input_col.date_input("ETA日期区间", value=default_range,
-                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_range",
+                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_month_v2_"+today_filter.strftime("%Y_%m"),
                                   label_visibility="collapsed")
 if page == "货柜详情":
     # Standalone detail defaults to all countries; workbench entries retain their geographic scope.
