@@ -797,6 +797,19 @@ elif page == "运营总览":
                                 todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
                             todo_rows = todo_rows.sort_values(["供应商", "超期天数"], ascending=[True, False])
                             st.caption(f"当前明细 {len(todo_rows):,} 柜；LFD已过且缺少实际提柜记录，需核实。")
+                        elif todo_choice == "LFD今日到期":
+                            supplier_summary = (todo_rows.groupby("供应商", dropna=False)
+                                .size().reset_index(name="今日到期柜量")
+                                .rename(columns={"供应商": "港后供应商"})
+                                .sort_values(["今日到期柜量", "港后供应商"], ascending=[False, True]))
+                            st.markdown("##### 按港后供应商汇总")
+                            st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                            supplier_options = supplier_summary["港后供应商"].tolist()
+                            supplier_choice = st.selectbox("查看港后供应商今日到期货柜", ["全部供应商"] + supplier_options, key=f"overview_todo_lfd_today_supplier_{i}")
+                            if supplier_choice != "全部供应商":
+                                todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
+                            todo_rows = todo_rows.sort_values("供应商")
+                            st.caption(f"当前明细 {len(todo_rows):,} 柜；LFD今日到期且缺少实际提柜记录，需核实。")
                         operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
                 st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
