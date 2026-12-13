@@ -165,6 +165,15 @@ div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;
 [data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button[kind="primary"] p {font-weight:650!important}
 [data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button[kind="primary"]:hover {background:#395b78!important}
 [data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button:focus-visible {outline:2px solid #83b8e8!important;outline-offset:-2px}
+
+/* Overview cards: vertical label/value hierarchy and restrained risk accents. */
+[data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button {min-height:96px!important;padding:12px 16px!important;justify-content:flex-start!important;text-align:left!important}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button [data-testid="stMarkdownContainer"] {width:100%;text-align:left}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button p {display:block!important;text-align:left!important;line-height:1.5!important;margin:0!important;color:#475569!important}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button strong {display:block!important;margin-top:5px;color:#173b60!important;font-size:28px!important;font-variant-numeric:tabular-nums}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"][class$="_3"] button strong {color:#b91c1c!important}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"][class$="_7"] button strong {color:#b45309!important}
+[data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button:hover {border-color:#7895b2!important;background:#f8fafc!important}
 </style>'''
 
 def _numbered_display(renderer):
