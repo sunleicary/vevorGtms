@@ -782,7 +782,22 @@ elif page == "运营总览":
                         if todo_close.button("收起待办明细", key=f"overview_todo_close_{i}"):
                             st.session_state[todo_key] = None
                             st.rerun()
-                        operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
+                        todo_rows = todo.loc[todo_mask].copy()
+                        if todo_choice == "LFD已超期":
+                            todo_rows["超期天数"] = (todo_today - pd.to_datetime(todo_rows["LFD"], errors="coerce", format="mixed").dt.normalize()).dt.days
+                            supplier_summary = (todo_rows.groupby("供应商", dropna=False)
+                                .agg(超期柜量=("LFD已超期", "size"), 最大超期天数=("超期天数", "max"))
+                                .reset_index().rename(columns={"供应商": "港后供应商"})
+                                .sort_values(["超期柜量", "最大超期天数", "港后供应商"], ascending=[False, False, True]))
+                            st.markdown("##### 按港后供应商汇总")
+                            st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                            supplier_options = supplier_summary["港后供应商"].tolist()
+                            supplier_choice = st.selectbox("查看港后供应商超期货柜", ["全部供应商"] + supplier_options, key=f"overview_todo_lfd_supplier_{i}")
+                            if supplier_choice != "全部供应商":
+                                todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
+                            todo_rows = todo_rows.sort_values(["供应商", "超期天数"], ascending=[True, False])
+                            st.caption(f"当前明细 {len(todo_rows):,} 柜；LFD已过且缺少实际提柜记录，需核实。")
+                        operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
                 st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
