@@ -88,10 +88,11 @@ def show_contract_rates(user,db):
     suppliers=sorted({r["supplier_name"] for r in rates})
     regions=sorted({r["region"] for r in rates})
     with st.expander("筛选条件", expanded=False):
+        with st.expander("筛选条件", expanded=False):
         x,y,z=st.columns(3)
-        supplier=x.selectbox("物流商",["全部"]+suppliers)
-        region=y.selectbox("大区",["全部"]+regions)
-        keyword=z.text_input("线路 / 起点 / 目的点")
+            supplier=x.selectbox("物流商",["全部"]+suppliers)
+            region=y.selectbox("大区",["全部"]+regions)
+            keyword=z.text_input("线路 / 起点 / 目的点")
     matched=[r for r in rates if (supplier=="全部" or r["supplier_name"]==supplier)
         and (region=="全部" or r["region"]==region)
         and keyword.casefold() in (r["lane_name"]+" "+r["origin"]+" "+r["destination"]).casefold()]
