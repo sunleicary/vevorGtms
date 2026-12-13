@@ -136,7 +136,8 @@ def show_global_overview(df, non_us=False):
     countries = _summary(data, "国家")
     names = countries["国家"].tolist()
     all_label = "非美国全部" if non_us else "全球全部"
-    country = st.selectbox("🌐 国家运营中心", [all_label] + names, key="non_us_selected_country" if non_us else "global_selected_country")
+    with st.expander("筛选条件", expanded=False):
+        country = st.selectbox("🌐 国家运营中心", [all_label] + names, key="non_us_selected_country" if non_us else "global_selected_country")
     z = data if country == all_label else data[data["国家"].eq(country)]
     total = len(z)
     kpis = [("总柜量", total), ("区域数", len(z[["国家", "区域"]].drop_duplicates())),
