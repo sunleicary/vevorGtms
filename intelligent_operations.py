@@ -41,47 +41,65 @@ def show_intelligent_lfd(df, non_us=False):
     x["距LFD天数"] = (lfd.loc[x.index]-pd.Timestamp(today)).dt.days.astype("Int64")
     x["港后拖车行"] = x["港后拖车行"].fillna("").astype(str).str.strip()
     x.loc[x["港后拖车行"].str.casefold().isin(["","nan","none","null"]),"港后拖车行"] = "未分配/未记录"
+    # Dashboard scope: discharged containers without a recorded pickup or later milestone.
+    x[dimension] = x[dimension].fillna("未填写").astype(str)
+    discharged = parsed("目的港/站卸柜日期").notna()
+    x = x.loc[discharged].copy()
     days = x["距LFD天数"]
+    labels = ["已超期/待核实","今日到期","明日到期","未来2–3天","缺少LFD"]
     x["预警"] = "正常"
-    x.loc[days.isna(),"预警"] = "缺少LFD"
-    x.loc[days.lt(0).fillna(False),"预警"] = "已超期/待核实"
-    x.loc[days.eq(0).fillna(False),"预警"] = "今日到期"
-    x.loc[days.between(1,3).fillna(False),"预警"] = "未来1–3天"
-    labels = ["已超期/待核实","今日到期","未来1–3天","缺少LFD"]
-    risk = x[x["预警"].isin(labels)].copy()
-    urgent = risk[risk["预警"].isin(labels[:3])]
-    overdue = risk[risk["预警"].eq(labels[0])]
-    regions = ["新泽西 NJ","萨凡纳 SAV","洛杉矶 LA/LB","休斯顿 HOU","芝加哥 CHI","亚特兰大 ATL"]
-    regions = [] if non_us else regions
-    regions += sorted(set(x[dimension].dropna())-set(regions))
-    summary = pd.crosstab(risk[dimension],risk["预警"]).reindex(index=regions,columns=labels,fill_value=0)
-    summary["待处理风险"] = summary[labels[:3]].sum(axis=1)
-    summary = summary.sort_values(["已超期/待核实","今日到期","未来1–3天"],ascending=False,kind="stable")
-    if not urgent.empty:
-        st.error("风险"+dimension_label+"："+ "；".join(f"{r}（超期 {int(v[labels[0]])}、今日 {int(v[labels[1]])}、未来1–3天 {int(v[labels[2]])} 柜）" for r,v in summary.iterrows() if v["待处理风险"]>0))
-    else:
-        st.info("当前台账未发现有明确LFD的超期或未来3天风险；不代表码头实时无风险。")
-    if summary[labels[3]].sum():
-        st.warning(f"另有 {int(summary[labels[3]].sum()):,} 柜缺少LFD，无法判断超期风险。")
-    for col,label in zip(st.columns(4),labels):
-        col.metric(label,f"{int(risk['预警'].eq(label).sum()):,}")
-    st.subheader(dimension_label+"风险诊断")
-    st.dataframe(summary.reset_index(),hide_index=True,use_container_width=True)
+    x.loc[days.isna(),"预警"] = labels[4]
+    x.loc[days.lt(0).fillna(False),"预警"] = labels[0]
+    x.loc[days.eq(0).fillna(False),"预警"] = labels[1]
+    x.loc[days.eq(1).fillna(False),"预警"] = labels[2]
+    x.loc[days.between(2,3).fillna(False),"预警"] = labels[3]
+    regions = [] if non_us else ["新泽西 NJ","萨凡纳 SAV","洛杉矶 LA/LB","休斯顿 HOU","芝加哥 CHI","亚特兰大 ATL"]
+    regions += sorted(set(x[dimension])-set(regions))
+    a,b = st.columns(2)
+    region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2")
+    scope = x if region=="全部" else x[x[dimension].eq(region)]
+    supplier = b.selectbox("港后拖车商",["全部"]+sorted(scope["港后拖车行"].unique()),key="int_lfd_supplier_v2")
+    if supplier!="全部":
+        scope=scope[scope["港后拖车行"].eq(supplier)]
+    st.subheader("LFD运营驾驶舱")
+    st.caption("统计已卸柜且无实际提柜或后续完成记录的货柜；点击指标筛选下方明细。")
+    status_key = "int_lfd_dashboard_status"
+    def select_status(value):
+        st.session_state[status_key] = value
+    for col,label in zip(st.columns(6),["已卸柜未提柜"]+labels):
+        count = len(scope) if label=="已卸柜未提柜" else int(scope["预警"].eq(label).sum())
+        col.metric(label,f"{count:,}")
+        col.button("查看明细",key="lfd_card_"+label,on_click=select_status,args=("全部待提柜" if label=="已卸柜未提柜" else label,))
+    risk = scope[scope["预警"].isin(labels)]
+    summary = pd.crosstab(risk[dimension],risk["预警"]).reindex(index=regions if region=="全部" else [region],columns=labels,fill_value=0)
+    summary["合计"] = summary.sum(axis=1)
+    import altair as alt
+    left,right=st.columns(2)
+    with left:
+        st.markdown("#### "+dimension_label+"LFD风险分布")
+        chart_data=summary[labels[:4]].rename_axis(dimension).reset_index().melt(id_vars=dimension,var_name="风险",value_name="柜量")
+        bars=alt.Chart(chart_data).mark_bar().encode(x=alt.X(dimension+":N",title=dimension_label),y=alt.Y("柜量:Q",stack="zero"),color=alt.Color("风险:N",scale=alt.Scale(domain=labels[:4],range=["#991b1b","#dc2626","#ea580c","#eab308"])),tooltip=[dimension,"风险","柜量"])
+        numbers=bars.mark_text(dy=-2,color="white").encode(y=alt.Y("柜量:Q",stack="center"),text=alt.Text("柜量:Q",format="d")).transform_filter(alt.datum["柜量"]>0)
+        st.altair_chart(bars+numbers,use_container_width=True)
+    with right:
+        st.markdown("#### 未来7天LFD到期趋势")
+        trend=pd.DataFrame({"日期":[str(pd.Timestamp(today).date()+pd.Timedelta(days=i)) for i in range(7)],"柜量":[int(scope["距LFD天数"].eq(i).sum()) for i in range(7)]})
+        bars=alt.Chart(trend).mark_bar(color="#477bb5").encode(x=alt.X("日期:N",sort=None),y="柜量:Q",tooltip=["日期","柜量"])
+        st.altair_chart(bars+bars.mark_text(dy=-8).encode(text="柜量:Q"),use_container_width=True)
+    st.markdown("#### 各"+dimension_label+"LFD风险明细")
+    st.dataframe(summary.rename_axis(dimension).reset_index(),hide_index=True,use_container_width=True)
+    export(summary.rename_axis(dimension).reset_index(),"lfd_dashboard_summary","LFD风险汇总.csv")
+    urgent=risk[risk["预警"].isin(labels[:4])]
     st.subheader("优先催办供应商")
     if not urgent.empty:
-        suppliers = pd.crosstab([urgent[dimension],urgent["港后拖车行"]],urgent["预警"]).reindex(columns=labels[:3],fill_value=0)
-        suppliers["合计"] = suppliers.sum(axis=1)
-        st.dataframe(suppliers.sort_values(labels[:3],ascending=False).reset_index(),hide_index=True,use_container_width=True)
+        suppliers=pd.crosstab([urgent[dimension],urgent["港后拖车行"]],urgent["预警"]).reindex(columns=labels[:4],fill_value=0)
+        suppliers["合计"]=suppliers.sum(axis=1)
+        st.dataframe(suppliers.sort_values(labels[:4],ascending=False).reset_index(),hide_index=True,use_container_width=True)
     else:
         st.caption("暂无明确到期风险供应商。")
     st.subheader("风险货柜与批量催办")
-    a,b,c = st.columns([1,1,1])
-    region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2")
-    detail = risk if region=="全部" else risk[risk[dimension].eq(region)]
-    supplier = b.selectbox("港后拖车商",["全部"]+sorted(detail["港后拖车行"].unique()),key="int_lfd_supplier_v2")
-    if supplier!="全部": detail=detail[detail["港后拖车行"].eq(supplier)]
-    status = c.selectbox("风险等级",["全部"]+labels,key="int_lfd_status_v2")
-    if status!="全部": detail=detail[detail["预警"].eq(status)]
+    status=st.selectbox("风险等级",["全部风险","全部待提柜"]+labels,key=status_key)
+    detail=scope if status=="全部待提柜" else risk if status=="全部风险" else risk[risk["预警"].eq(status)]
     detail=detail.assign(_priority=detail["预警"].map({v:i for i,v in enumerate(labels)})).sort_values(["_priority","距LFD天数"],na_position="last")
     time_fields = {"ETA": "ETA日期", "ATA": "ATA日期", "实际卸柜时间": "目的港/站卸柜日期", "进口实际提箱时间": "进口实际提箱时间"}
     for label, source in time_fields.items():
