@@ -174,6 +174,20 @@ div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;
 [data-testid="stMain"] div[class*="st-key-overview_metric_"][class$="_3"] button strong {color:#b91c1c!important}
 [data-testid="stMain"] div[class*="st-key-overview_metric_"][class$="_7"] button strong {color:#b45309!important}
 [data-testid="stMain"] div[class*="st-key-overview_metric_"]:not([class*="close"]) button:hover {border-color:#7895b2!important;background:#f8fafc!important}
+
+/* Compact operations task center. */
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"] {background:#fff;border-radius:12px;min-height:250px;padding:8px}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"] [data-testid="stVerticalBlock"] {gap:4px}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"] h5 {padding:8px 10px;border-radius:6px;background:#eff6ff;color:#175a91}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"][class$="_0"] h5 {background:#fff1f2;color:#b91c1c}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"][class$="_2"] h5 {background:#fffbeb;color:#a16207}
+[data-testid="stMain"] [class*="st-key-overview_todo_row_"] button {background:transparent;border:0;border-bottom:1px solid #edf1f5;border-radius:4px;justify-content:flex-start;text-align:left;min-height:36px;padding:6px 10px;color:#334155;box-shadow:none}
+[data-testid="stMain"] [class*="st-key-overview_todo_row_"] button p {text-align:left;width:100%;color:inherit}
+[data-testid="stMain"] [class*="st-key-overview_todo_row_"] button strong {font-size:17px;font-weight:700;color:#175a91}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"][class$="_0"] button strong {color:#b91c1c}
+[data-testid="stMain"] [class*="st-key-overview_todo_group_"][class$="_2"] button strong {color:#a16207}
+[data-testid="stMain"] [class*="st-key-overview_todo_row_"] button:hover:not(:disabled) {background:#f1f5f9;color:#173b60}
+[data-testid="stMain"] [class*="st-key-overview_todo_row_"] button:disabled {opacity:.65;color:#64748b}
 </style>'''
 
 def _numbered_display(renderer):
