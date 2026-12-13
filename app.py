@@ -191,15 +191,19 @@ with st.sidebar:
                 if item not in allowed_modules:
                     continue
                 active = item == module
+                has_children = item == "港后运营工作台-美国"
+                expanded = has_children and active and st.session_state.get("gtms_expanded_module", module) == item
+                arrow = ("  ▾" if expanded else "  ▸") if has_children else ""
                 if st.button(
-                    f'{"▏ " if active else ""}{short_labels.get(item, item)}',
+                    f'{"▏ " if active else ""}{short_labels.get(item, item)}{arrow}',
                     key=f"gtms_tree_{domain}_{item}",
                     use_container_width=True,
                     type="primary" if active else "secondary",
                 ):
                     st.session_state["gtms_active_module"] = item
+                    st.session_state["gtms_expanded_module"] = item if has_children and not expanded else ""
                     st.rerun()
-                if item == "港后运营工作台-美国" and active:
+                if expanded:
                     import operations_cockpit
                     children = ["港后运营总览"] + operations_cockpit.VIEWS
                     if st.session_state.get("gtms_us_child") not in children:
