@@ -185,7 +185,6 @@ def show_global_map(summary):
             pdk.Layer("TextLayer",points,get_position="position",get_text="label",get_size=12,size_units="pixels",get_color=[20,35,55,255],get_text_anchor="anchor",get_alignment_baseline=String("center"),get_pixel_offset="offset",background=True,get_background_color=[255,255,255,245],background_padding=[4,3],font_settings={"sdf":False},character_set=String("auto"),font_family=String("Arial, Microsoft YaHei, PingFang SC, sans-serif"),pickable=True)
         ]
         st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=25,longitude=10,zoom=1.15),map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",tooltip={"text":"{detail}"}),height=410)
-    st.caption("按国家独立显示全球占比；悬停查看完整柜量。欧洲标签密集时可放大地图。连线仅为示意。")
     # One horizontal row, with accessible native scrolling on narrow screens.
     from html import escape
     cards=[]
