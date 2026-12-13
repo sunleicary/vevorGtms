@@ -737,7 +737,7 @@ elif page == "运营总览":
                     label, mask = metric_masks[metric_idx]
                     count = int(mask.sum())
                     with col:
-                        if st.button(f"{label}\\n\\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}",
+                        if st.button(f"{label}\n\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}",
                                      help=f"点击查看「{label}」的 {count:,} 条货柜记录",
                                      disabled=count == 0, use_container_width=True):
                             st.session_state[selected_metric_key] = (
