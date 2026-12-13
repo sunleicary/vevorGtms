@@ -149,9 +149,10 @@ def show_supplier_pickup_performance(df):
     if x.empty:
         st.info("暂无港后供应商数据。");return
     regions=sorted(x["区域"].dropna().unique())
-    region=st.selectbox("区域",["全部"]+list(regions),key="int_capacity_region")
-    if region!="全部":x=x[x["区域"].eq(region)]
-    period=st.date_input("ETA区间",(date.today()-pd.Timedelta(days=30),date.today()+pd.Timedelta(days=60)),key="int_capacity_eta")
+    with st.expander("筛选条件", expanded=False):
+        region=st.selectbox("区域",["全部"]+list(regions),key="int_capacity_region")
+        if region!="全部":x=x[x["区域"].eq(region)]
+        period=st.date_input("ETA区间",(date.today()-pd.Timedelta(days=30),date.today()+pd.Timedelta(days=60)),key="int_capacity_eta")
     if isinstance(period,(tuple,list)) and len(period)==2:
         eta=dt(x,"ETA日期")
         x=x[eta.between(pd.Timestamp(period[0]),pd.Timestamp(period[1])+pd.Timedelta(days=1)-pd.Timedelta(seconds=1))]
