@@ -311,7 +311,6 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
     nodes = COUNTRY_NODES[country]
     country_label = COUNTRY_LABELS[country]
     today=pd.Timestamp(date.today())
-    all_rows=build_arrivals(frame,today,country)
     header, date_col = st.columns([3, 2], vertical_alignment="center")
     header.markdown("""<style>
 [data-testid="stMain"]:has(.arrival-page-title) {font-size:14px}
@@ -325,9 +324,9 @@ def show_arrival_workbench(frame, eta_range=None, eta_enabled=True, country="US"
 [data-testid="stMain"]:has(.arrival-page-title) [data-testid="stCaptionContainer"] p {opacity:.85}
 </style><div class="arrival-page-title">港口与铁路到站动态监控中心</div>""".replace("监控中心</div>", "监控中心-"+country_label+"</div>"),unsafe_allow_html=True)
     if eta_enabled:
-        label_col, input_col = date_col.columns([1, 3], vertical_alignment="center")
-        label_col.markdown("**ETA日期区间**")
-        eta_range = input_col.date_input("ETA日期区间", value=eta_range if eta_range is not None else default_arrival_eta_range(today), format="YYYY/MM/DD", label_visibility="collapsed", key="arrival_header_eta_"+country.lower())
+        with date_col:
+            eta_range = st.date_input("ETA日期区间", value=default_arrival_eta_range(today), min_value=date(2000, 1, 1), max_value=date(2100, 12, 31), format="YYYY/MM/DD", key="arrival_eta_month_v3_"+country.lower()+"_"+today.strftime("%Y_%m"))
+    all_rows=build_arrivals(frame,today,country)
     if eta_enabled:
         if eta_range is None:
             eta_range = default_arrival_eta_range(today)
