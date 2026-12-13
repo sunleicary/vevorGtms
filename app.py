@@ -65,7 +65,7 @@ show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
 show_ai_fee_review = intelligent_operations.show_ai_fee_review
 show_supplier_pickup_performance = intelligent_operations.show_supplier_pickup_performance
 
-APP_VERSION = "6.4.1"
+APP_VERSION = "6.4.2"
 APP_NAME = "VevorGTMS"
 st.set_page_config(page_title=f"司顺国际物流港后运营工作台 · {APP_NAME} {APP_VERSION}", page_icon="🚢", layout="wide")
 apply_theme()
@@ -201,14 +201,14 @@ with st.sidebar:
                     st.rerun()
                 if item == "港后运营工作台-美国" and active:
                     import operations_cockpit
-                    for child in operations_cockpit.VIEWS:
-                        chosen = st.session_state.get("gtms_us_child", operations_cockpit.VIEWS[0]) == child
+                    for child in ["港后运营总览"] + operations_cockpit.VIEWS:
+                        chosen = st.session_state.get("gtms_us_child", "港后运营总览") == child
                         if st.button("　↳ " + child, key="gtms_us_tree_"+child,
                                      use_container_width=True, type="primary" if chosen else "secondary"):
                             st.session_state["gtms_us_child"] = child
                             st.rerun()
                     if st.checkbox("　显示其他原有报表", key="gtms_us_legacy_visible"):
-                        for child in ["运营总览","全美港后供应商总览","货柜查询","货柜详情","LFD预警","拖车商分析","港后供应商KPI考核"]:
+                        for child in ["全美港后供应商总览","货柜查询","货柜详情","LFD预警","拖车商分析","港后供应商KPI考核"]:
                             if st.button("　↳ " + child, key="gtms_us_legacy_"+child,
                                          use_container_width=True, type="primary" if st.session_state.get("gtms_us_child")==child else "secondary"):
                                 st.session_state["gtms_us_child"] = child
@@ -248,9 +248,12 @@ with st.sidebar:
             workbench_views["非美国港后供应商总览"] = workbench_views.pop("全美港后供应商总览")
             workbench_views.pop("港后供应商KPI考核")
         if module == "港后运营工作台-美国":
-            view = st.session_state.get("gtms_us_child", "港后运营驾驶舱")
+            view = st.session_state.get("gtms_us_child", "港后运营总览")
+            if view == "运营总览":
+                view = "港后运营总览"
+            workbench_views["港后运营总览"] = "运营总览"
             if view not in workbench_views:
-                view = "港后运营驾驶舱"
+                view = "港后运营总览"
         else:
             view = st.radio("工作台视图", list(workbench_views), key="gtms_workbench_view_v640_"+module)
         page = workbench_views[view]
