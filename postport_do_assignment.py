@@ -30,7 +30,8 @@ def read_assignments(db):
 
 
 def show_do_assignment(user, db, containers, filter_container=None):
-    st.title("港后拖车商DO分配")
+    if filter_container is None:
+        st.title("港后拖车商DO分配")
     st.caption("DO分配记录独立保存；原始「港后拖车行」仅作为建议供应商，不等于已确认DO。")
     existing = read_assignments(db)
     base=containers.copy()
