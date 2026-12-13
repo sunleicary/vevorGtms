@@ -647,7 +647,9 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
                 horizontal=True, label_visibility="collapsed", key="gtms_overview_country_v2" if non_us_workbench else "gtms_overview_region_v2")
             overview_region_index = overview_names.index(overview_selected)
     with date_col:
-        eta_range = st.date_input("ETA日期区间", value=default_range,
+        eta_label_col, eta_input_col = st.columns([1, 3], vertical_alignment="center")
+        eta_label_col.markdown("**ETA日期区间**")
+        eta_range = eta_input_col.date_input("ETA日期区间", value=default_range,
                                   format="YYYY/MM/DD", key=eta_prefix+"_eta_range",
                                   label_visibility="collapsed")
 if page == "货柜详情":
