@@ -824,7 +824,10 @@ elif page == "运营总览":
                     ).round(1)
                     vendor_alerts = vendor_alerts.sort_values(
                         ["预警合计", "区域内供应商总柜量"], ascending=False).reset_index()
-                    table_col, chart_col = st.columns([3,2])
+                    if non_us_workbench:
+                        table_col, chart_col = st.columns([3,2])
+                    else:
+                        table_col = st.container()
                     table_col.dataframe(vendor_alerts, hide_index=True, use_container_width=True, height=min(340, 38+35*len(vendor_alerts)))
                     table_col.download_button("导出该区域供应商LFD预警汇总 CSV",
                         vendor_alerts.to_csv(index=False).encode("utf-8-sig"),
@@ -832,11 +835,12 @@ elif page == "运营总览":
                         key=f"overview_vendor_lfd_export_{i}")
                     warning_rows = alert_data[alert_data["是否LFD预警"]]
                     if not warning_rows.empty:
-                        chart_col.markdown("##### 各供应商 LFD 预警柜量")
-                        plot = vendor_alerts.set_index("港后供应商")[
-                            ["LFD已过待核实", "LFD三天内", "提箱晚于LFD"]]
-                        chart_col.bar_chart(plot, horizontal=True, color=["#ba3c43","#d99b31","#547ca5"],
-                                     height=max(190, min(320, len(plot) * 28)))
+                        if non_us_workbench:
+                            chart_col.markdown("##### 各供应商 LFD 预警柜量")
+                            plot = vendor_alerts.set_index("港后供应商")[
+                                ["LFD已过待核实", "LFD三天内", "提箱晚于LFD"]]
+                            chart_col.bar_chart(plot, horizontal=True, color=["#ba3c43","#d99b31","#547ca5"],
+                                         height=max(190, min(320, len(plot) * 28)))
                         with st.expander("🔎 按供应商查看 LFD 预警货柜明细", expanded=False):
                             suppliers = vendor_alerts.loc[
                                 vendor_alerts["预警合计"] > 0, "港后供应商"].tolist()
