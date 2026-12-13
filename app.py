@@ -701,7 +701,7 @@ elif page == "运营总览":
     for i, name in enumerate(names):
         if i != overview_region_index:
             continue
-        with st.container():
+        with st.container(key="us_compact_workbench" if not non_us_workbench else "non_us_workbench"):
             if name is None:
                 z = q
             elif non_us_workbench:
@@ -711,7 +711,8 @@ elif page == "运营总览":
             st.subheader(name or ("非美国港后运营总览" if non_us_workbench else "美国港后运营总览"))
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
             if code and not non_us_workbench:
-                show_workbench_capacity(DB, today.strftime("%Y-%m"), code, workbench_actual)
+                with st.expander("本月供应商计划与执行", expanded=False):
+                    show_workbench_capacity(DB, today.strftime("%Y-%m"), code, workbench_actual)
             arrived = z["ATA日期_dt"].dt.normalize().le(today)
             discharged = pd.to_datetime(z["目的港/站卸柜日期"], errors="coerce", format="mixed").dt.normalize().le(today)
             picked = z["进口实际提箱时间_dt"].notna()
@@ -741,6 +742,8 @@ elif page == "运营总览":
                         if st.button(f"{label}\n\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}_{tone}",
                                      help=f"点击查看「{label}」的 {count:,} 条货柜记录",
                                      disabled=count == 0, use_container_width=True):
+                            if not non_us_workbench:
+                                st.session_state[f"overview_todo_selected_{module}_{i}"] = None
                             st.session_state[selected_metric_key] = (
                                 None if st.session_state.get(selected_metric_key) == metric_idx else metric_idx
                             )
@@ -769,15 +772,19 @@ elif page == "运营总览":
                             count = int(todo[field].sum())
                             tone = "critical" if group_idx == 0 else ("warning" if group_idx == 2 or field == "可提未约仓" else "execution")
                             if st.button(f"{field}  ·  **{count:,}**  ›", key=f"overview_todo_row_{i}_{group_idx}_{field_idx}_{tone}", use_container_width=True, disabled=count == 0):
+                                if not non_us_workbench:
+                                    st.session_state[selected_metric_key] = None
                                 st.session_state[todo_key] = None if st.session_state.get(todo_key) == field else field
                                 st.rerun()
             if st.button("查看全部待办", key=f"overview_todo_all_{i}", disabled=todo_total == 0):
+                if not non_us_workbench:
+                    st.session_state[selected_metric_key] = None
                 st.session_state[todo_key] = None if st.session_state.get(todo_key) == "全部待办" else "全部待办"
                 st.rerun()
             todo_choice = st.session_state.get(todo_key)
             if todo_choice in ["全部待办"] + todo_fields:
                 todo_mask = todo[todo_fields].any(axis=1) if todo_choice == "全部待办" else todo[todo_choice]
-                with st.container(border=True):
+                def render_todo_detail():
                     todo_header, todo_close = st.columns([5, 1])
                     todo_header.markdown(f"##### {todo_choice} · {int(todo_mask.sum()):,} 柜")
                     if todo_close.button("收起待办明细", key=f"overview_todo_close_{i}"):
@@ -854,11 +861,16 @@ elif page == "运营总览":
                         st.caption(f"当前明细 {len(todo_rows):,} 柜；按台账计划日期判断超期，缺少实际节点记录需核实。")
                     operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
             st.caption("各类待办可能重叠；缺少节点记录需核实。")
+                if non_us_workbench:
+                    with st.container(border=True):
+                        render_todo_detail()
+                else:
+                    st.dialog("待办明细", width="large")(render_todo_detail)()
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
                 detail_label, detail_mask = metric_masks[selected_metric]
                 detail_rows = z.loc[detail_mask].copy()
-                with st.container(border=True):
+                def render_metric_detail():
                     header_col, close_col = st.columns([5, 1])
                     header_col.markdown(f"#### 📋 {detail_label} · {len(detail_rows):,} 柜")
                     if close_col.button("收起明细", key=f"overview_metric_close_{i}"):
@@ -866,6 +878,11 @@ elif page == "运营总览":
                         st.rerun()
                     st.caption("明细受当前区域、拖车商及 ETA 范围筛选影响；缺少提柜记录不代表确认未提柜。")
                     grid(detail_rows, key=f"metric_detail_{i}_{selected_metric}")
+                if non_us_workbench:
+                    with st.container(border=True):
+                        render_metric_detail()
+                else:
+                    st.dialog("货柜运营明细", width="large")(render_metric_detail)()
 
 
 elif page == "货柜查询":
