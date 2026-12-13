@@ -709,22 +709,6 @@ elif page == "运营总览":
             else:
                 z = q[q["区域"].eq(name)]
             st.subheader(name or ("非美国港后运营总览" if non_us_workbench else "美国港后运营总览"))
-            if not non_us_workbench:
-                import operations_cockpit
-                from datetime import datetime
-                from zoneinfo import ZoneInfo
-                todo_today = pd.Timestamp(datetime.now(ZoneInfo("America/New_York")).date())
-                todo = operations_cockpit.calculate(z, todo_today)
-                st.markdown("#### 我的待办")
-                st.caption("按当前区域、拖车商及ETA筛选生成的运营待办；暂未按个人责任人分配。缺少节点记录需核实。")
-                todo_fields = operations_cockpit.RISKS
-                todo_total = int(todo[todo_fields].any(axis=1).sum())
-                with st.expander(f"查看待办 · {todo_total:,} 柜（去重）", expanded=False):
-                    operations_cockpit.cards(todo, todo_fields)
-                    todo_choice = st.selectbox("待办类型", ["全部待办"] + todo_fields, key=f"overview_todo_type_{i}")
-                    todo_mask = todo[todo_fields].any(axis=1) if todo_choice == "全部待办" else todo[todo_choice]
-                    operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
-
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
             if code and not non_us_workbench:
                 show_workbench_capacity(DB, today.strftime("%Y-%m"), code, workbench_actual)
@@ -745,15 +729,50 @@ elif page == "运营总览":
                 ("到港/站未记录提柜", arrived & ~picked),
             ]
             selected_metric_key = f"overview_selected_metric_{i}"
-            for metric_idx, (col, (label, mask)) in enumerate(zip(st.columns(len(metric_masks)), metric_masks)):
-                count = int(mask.sum())
-                with col:
-                    if st.button(f"{label}\n\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}",
-                                 help=f"点击查看「{label}」的 {count:,} 条货柜记录",
-                                 disabled=count == 0, use_container_width=True):
-                        st.session_state[selected_metric_key] = (
-                            None if st.session_state.get(selected_metric_key) == metric_idx else metric_idx
-                        )
+            if non_us_workbench:
+                metric_groups = [list(range(len(metric_masks)))]
+            else:
+                st.markdown("#### 01 · 货柜运营总览")
+                metric_groups = [[0, 1, 2], [4, 5, 6]]
+            def render_overview_cards(indices):
+                for col, metric_idx in zip(st.columns(len(indices)), indices):
+                    label, mask = metric_masks[metric_idx]
+                    count = int(mask.sum())
+                    with col:
+                        if st.button(f"{label}\\n\\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}",
+                                     help=f"点击查看「{label}」的 {count:,} 条货柜记录",
+                                     disabled=count == 0, use_container_width=True):
+                            st.session_state[selected_metric_key] = (
+                                None if st.session_state.get(selected_metric_key) == metric_idx else metric_idx
+                            )
+            for indices in metric_groups:
+                render_overview_cards(indices)
+            if not non_us_workbench:
+                with st.container(border=True):
+                    st.markdown("##### 货柜运营节点分布")
+                    stages = [1, 2, 4, 5, 6]
+                    for col, idx in zip(st.columns(5), stages):
+                        label, mask = metric_masks[idx]
+                        count = int(mask.sum())
+                        ratio = count / len(z) if len(z) else 0
+                        col.caption(f"{label} · {count:,} 柜")
+                        col.progress(ratio, text=f"{ratio:.1%}")
+                    st.caption("各节点独立统计，占当前筛选货柜总量的比例，并非互斥阶段。")
+                st.markdown("#### 02 · 我的待办")
+                render_overview_cards([3, 7, 8])
+                import operations_cockpit
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                todo_today = pd.Timestamp(datetime.now(ZoneInfo("America/New_York")).date())
+                todo = operations_cockpit.calculate(z, todo_today)
+                todo_fields = operations_cockpit.RISKS
+                todo_total = int(todo[todo_fields].any(axis=1).sum())
+                st.caption("按当前区域、拖车商及ETA筛选生成；暂未按个人责任人分配。上方三项沿用原总览口径，与下方待办可能重叠。")
+                with st.expander(f"全部运营待办 · {todo_total:,} 柜（去重）", expanded=False):
+                    operations_cockpit.cards(todo, todo_fields)
+                    todo_choice = st.selectbox("待办类型", ["全部待办"] + todo_fields, key=f"overview_todo_type_{i}")
+                    todo_mask = todo[todo_fields].any(axis=1) if todo_choice == "全部待办" else todo[todo_choice]
+                    operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
                 detail_label, detail_mask = metric_masks[selected_metric]
