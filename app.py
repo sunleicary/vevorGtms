@@ -729,11 +729,9 @@ elif page == "运营总览":
                 ("到港/站未记录提柜", arrived & ~picked),
             ]
             selected_metric_key = f"overview_selected_metric_{i}"
-            if non_us_workbench:
-                metric_groups = [list(range(len(metric_masks)))]
-            else:
+            if not non_us_workbench:
                 st.markdown("#### 01 · 货柜运营总览")
-                metric_groups = [[0, 1, 2], [4, 5, 6]]
+            metric_groups = [list(range(len(metric_masks)))]
             def render_overview_cards(indices):
                 for col, metric_idx in zip(st.columns(len(indices)), indices):
                     label, mask = metric_masks[metric_idx]
@@ -748,18 +746,7 @@ elif page == "运营总览":
             for indices in metric_groups:
                 render_overview_cards(indices)
             if not non_us_workbench:
-                with st.container(border=True):
-                    st.markdown("##### 货柜运营节点分布")
-                    stages = [1, 2, 4, 5, 6]
-                    for col, idx in zip(st.columns(5), stages):
-                        label, mask = metric_masks[idx]
-                        count = int(mask.sum())
-                        ratio = count / len(z) if len(z) else 0
-                        col.caption(f"{label} · {count:,} 柜")
-                        col.progress(ratio, text=f"{ratio:.1%}")
-                    st.caption("各节点独立统计，占当前筛选货柜总量的比例，并非互斥阶段。")
                 st.markdown("#### 02 · 我的待办")
-                render_overview_cards([3, 7, 8])
                 import operations_cockpit
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
