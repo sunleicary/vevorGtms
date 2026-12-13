@@ -58,9 +58,20 @@ def show_global_logistics(df):
     missing = [c for c in ["ATA日期","卸货港ATA日期","实际送仓时间","是否退运"] if c not in df]
     if missing:
         st.warning("数据库缺少字段："+ "、".join(missing)+"；统计可能偏差，请重新导入完整数据。")
-    with st.container(key="global_command_kpis"):
-        for c,k in zip(st.columns(4),s.columns):
-            c.metric(k,f"{int(s[k].sum()):,}")
+    colors = ["#64748b", "#15966b", "#3989d8", "#b7791f"]
+    kpi_html = "".join(
+        f'<div class="gtms-command-kpi"><span class="gtms-command-dot" style="background:{color}"></span><span class="gtms-command-label">{k}</span><strong style="color:{color}">{int(s[k].sum()):,}</strong></div>'
+        for k, color in zip(s.columns, colors)
+    )
+    st.html("""<style>
+    .gtms-command-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 0;border-bottom:1px solid rgba(128,128,128,.22);gap:0}
+    .gtms-command-kpi{display:flex;align-items:center;justify-content:center;gap:9px;padding:3px 12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .gtms-command-kpi+.gtms-command-kpi{border-left:1px solid rgba(128,128,128,.22)}
+    .gtms-command-dot{width:7px;height:7px;border-radius:50%;flex:none}
+    .gtms-command-label{font-size:13px;opacity:.85}
+    .gtms-command-kpi strong{font-size:22px;line-height:1.15;letter-spacing:-.5px}
+    @media(max-width:850px){.gtms-command-strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:8px}.gtms-command-kpi:nth-child(3){border-left:0}}
+    </style><div class="gtms-command-strip">"""+kpi_html+"</div>")
     show_global_map(s)
     st.caption("按目的仓国家及排柜单号统计；柜量非TEU。实际到港或送仓优先于实际离港；待发运仅表示缺少实际发运证据。")
     st.subheader("各国海柜运输状态")
