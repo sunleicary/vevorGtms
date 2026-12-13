@@ -23,7 +23,6 @@ def show_intelligent_lfd(df, non_us=False):
     from datetime import datetime
     from zoneinfo import ZoneInfo
     today = datetime.now(ZoneInfo("America/New_York")).date()
-    st.caption(f"{'非美国' if non_us else '全美'}风险扫描 · {today}（美东日期）· 基于已导入台账，非实时码头状态；按所选ETA区间统计。")
     x = df.copy()
     if non_us:
         from arrival_europe_config import EU_ALIAS_TO_COUNTRY
