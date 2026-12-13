@@ -191,30 +191,14 @@ with st.sidebar:
                 if item not in allowed_modules:
                     continue
                 active = item == module
-                has_children = item == "港后运营工作台-美国"
-                expanded = has_children and active and st.session_state.get("gtms_expanded_module", module) == item
-                arrow = ("  ▾" if expanded else "  ▸") if has_children else ""
                 if st.button(
-                    f'{"▏ " if active else ""}{short_labels.get(item, item)}{arrow}',
+                    f'{"▏ " if active else ""}{short_labels.get(item, item)}',
                     key=f"gtms_tree_{domain}_{item}",
                     use_container_width=True,
                     type="primary" if active else "secondary",
                 ):
                     st.session_state["gtms_active_module"] = item
-                    st.session_state["gtms_expanded_module"] = item if has_children and not expanded else ""
                     st.rerun()
-                if expanded:
-                    import operations_cockpit
-                    children = ["港后运营总览"] + operations_cockpit.VIEWS
-                    if st.session_state.get("gtms_us_child") not in children:
-                        st.session_state["gtms_us_child"] = children[0]
-                    for child in children:
-                        chosen = st.session_state.get("gtms_us_child", "港后运营总览") == child
-                        if st.button("· " + child, key="gtms_tree_us_child_"+child,
-                                     use_container_width=True, type="primary" if chosen else "secondary"):
-                            st.session_state["gtms_us_child"] = child
-                            st.rerun()
-
 
     page_aliases = {
         "货柜详细信息查询": "货柜详情",
@@ -250,12 +234,7 @@ with st.sidebar:
             workbench_views["非美国港后供应商总览"] = workbench_views.pop("全美港后供应商总览")
             workbench_views.pop("港后供应商KPI考核")
         if module == "港后运营工作台-美国":
-            view = st.session_state.get("gtms_us_child", "港后运营总览")
-            if view == "运营总览":
-                view = "港后运营总览"
-            workbench_views["港后运营总览"] = "运营总览"
-            if view not in workbench_views:
-                view = "港后运营总览"
+            view = "运营总览"
         else:
             view = st.radio("工作台视图", list(workbench_views), key="gtms_workbench_view_v640_"+module)
         page = workbench_views[view]
@@ -730,6 +709,22 @@ elif page == "运营总览":
             else:
                 z = q[q["区域"].eq(name)]
             st.subheader(name or ("非美国港后运营总览" if non_us_workbench else "美国港后运营总览"))
+            if not non_us_workbench:
+                import operations_cockpit
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                todo_today = pd.Timestamp(datetime.now(ZoneInfo("America/New_York")).date())
+                todo = operations_cockpit.calculate(z, todo_today)
+                st.markdown("#### 我的待办")
+                st.caption("按当前区域、拖车商及ETA筛选生成的运营待办；暂未按个人责任人分配。缺少节点记录需核实。")
+                todo_fields = operations_cockpit.RISKS
+                todo_total = int(todo[todo_fields].any(axis=1).sum())
+                with st.expander(f"查看待办 · {todo_total:,} 柜（去重）", expanded=False):
+                    operations_cockpit.cards(todo, todo_fields)
+                    todo_choice = st.selectbox("待办类型", ["全部待办"] + todo_fields, key=f"overview_todo_type_{i}")
+                    todo_mask = todo[todo_fields].any(axis=1) if todo_choice == "全部待办" else todo[todo_choice]
+                    operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
+
             code = next((code for code, label in CAPACITY_REGIONS.items() if label == name), None)
             if code and not non_us_workbench:
                 show_workbench_capacity(DB, today.strftime("%Y-%m"), code, workbench_actual)
