@@ -233,10 +233,7 @@ with st.sidebar:
         if module.endswith("非美国"):
             workbench_views["非美国港后供应商总览"] = workbench_views.pop("全美港后供应商总览")
             workbench_views.pop("港后供应商KPI考核")
-        if module == "港后运营工作台-美国":
-            view = "运营总览"
-        else:
-            view = st.radio("工作台视图", list(workbench_views), key="gtms_workbench_view_v640_"+module)
+        view = "运营总览"
         page = workbench_views[view]
     render_sidebar_account()
 
@@ -527,14 +524,15 @@ with st.sidebar:
     if module == "港后运营工作台-美国":
         region_options = ["美国所有区域"] + sorted(set(df.loc[us_mask,"运营区域选项"].dropna()) - {"美国所有区域"})
     elif module == "港后运营工作台-非美国":
-        region_options = ["非美国所有区域"] + sorted(set(df.loc[~us_mask,"运营区域选项"].dropna()) - {"非美国所有区域"})
+        region_options = ["非美国所有国家"] + sorted(set(country_names.loc[~us_mask].replace("", "国家未填写")) - {"非美国所有国家"})
     elif page in ARRIVAL_PAGES:
         region_options = [country_all] + sorted(set(df.loc[country_mask, "运营区域选项"].dropna()) - {country_all})
-    if st.session_state.get("gtms_filter_region") not in region_options:
-        st.session_state["gtms_filter_region"] = region_options[0]
-    selected_region = st.selectbox("运营区域", region_options, key="gtms_filter_region")
+    region_key = "gtms_filter_non_us_country" if module == "港后运营工作台-非美国" else "gtms_filter_region"
+    if st.session_state.get(region_key) not in region_options:
+        st.session_state[region_key] = region_options[0]
+    selected_region = st.selectbox("目的仓国家" if module == "港后运营工作台-非美国" else "运营区域", region_options, key=region_key)
     if module == "港后运营工作台-非美国":
-        scope = df.loc[~us_mask & (True if selected_region == "非美国所有区域" else df["运营区域选项"].eq(selected_region))]
+        scope = df.loc[~us_mask & (True if selected_region == "非美国所有国家" else country_names.replace("", "国家未填写").eq(selected_region))]
     elif module == "港后运营工作台-美国":
         scope = df.loc[us_mask & (True if selected_region == "美国所有区域" else df["运营区域选项"].eq(selected_region))]
     elif page in ARRIVAL_PAGES and selected_region == country_all:
@@ -552,9 +550,10 @@ with st.sidebar:
         if v and v.casefold() not in ("nan", "none", "null")
     )
     supplier_choices = ["美国所有拖车商" if selected_region == "美国所有区域" else "全部拖车商"] + supplier_options
-    if st.session_state.get("gtms_filter_supplier") not in supplier_choices:
-        st.session_state["gtms_filter_supplier"] = supplier_choices[0]
-    selected_supplier = st.selectbox("港后拖车商", supplier_choices, key="gtms_filter_supplier")
+    supplier_key = "gtms_filter_non_us_supplier" if module == "港后运营工作台-非美国" else "gtms_filter_supplier"
+    if st.session_state.get(supplier_key) not in supplier_choices:
+        st.session_state[supplier_key] = supplier_choices[0]
+    selected_supplier = st.selectbox("港后拖车商", supplier_choices, key=supplier_key)
     if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
         non_us_workbench = module.endswith("非美国")
         today_filter = date.today()
