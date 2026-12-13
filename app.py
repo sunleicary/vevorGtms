@@ -201,18 +201,16 @@ with st.sidebar:
                     st.rerun()
                 if item == "港后运营工作台-美国" and active:
                     import operations_cockpit
-                    for child in ["港后运营总览"] + operations_cockpit.VIEWS:
+                    children = ["港后运营总览"] + operations_cockpit.VIEWS
+                    if st.session_state.get("gtms_us_child") not in children:
+                        st.session_state["gtms_us_child"] = children[0]
+                    for child in children:
                         chosen = st.session_state.get("gtms_us_child", "港后运营总览") == child
-                        if st.button("　↳ " + child, key="gtms_us_tree_"+child,
+                        if st.button("· " + child, key="gtms_tree_us_child_"+child,
                                      use_container_width=True, type="primary" if chosen else "secondary"):
                             st.session_state["gtms_us_child"] = child
                             st.rerun()
-                    if st.checkbox("　显示其他原有报表", key="gtms_us_legacy_visible"):
-                        for child in ["全美港后供应商总览","货柜查询","货柜详情","LFD预警","拖车商分析","港后供应商KPI考核"]:
-                            if st.button("　↳ " + child, key="gtms_us_legacy_"+child,
-                                         use_container_width=True, type="primary" if st.session_state.get("gtms_us_child")==child else "secondary"):
-                                st.session_state["gtms_us_child"] = child
-                                st.rerun()
+
 
     page_aliases = {
         "货柜详细信息查询": "货柜详情",
