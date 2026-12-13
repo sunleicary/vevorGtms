@@ -63,14 +63,11 @@ def show_intelligent_lfd(df, non_us=False):
         if supplier!="全部":
             scope=scope[scope["港后拖车行"].eq(supplier)]
     st.subheader("LFD运营驾驶舱")
-    st.caption("统计已卸柜且无实际提柜或后续完成记录的货柜；点击指标筛选下方明细。")
+    st.caption("统计已卸柜且无实际提柜或后续完成记录的货柜；可在下方按风险等级筛选明细。")
     status_key = "int_lfd_dashboard_status"
-    def select_status(value):
-        st.session_state[status_key] = value
     for col,label in zip(st.columns(6),["已卸柜未提柜"]+labels):
         count = len(scope) if label=="已卸柜未提柜" else int(scope["预警"].eq(label).sum())
         col.metric(label,f"{count:,}")
-        col.button("查看明细",key="lfd_card_"+label,on_click=select_status,args=("全部待提柜" if label=="已卸柜未提柜" else label,))
     risk = scope[scope["预警"].isin(labels)]
     summary = pd.crosstab(risk[dimension],risk["预警"]).reindex(index=regions if region=="全部" else [region],columns=labels,fill_value=0)
     summary["合计"] = summary.sum(axis=1)
