@@ -302,7 +302,7 @@ def build_carrier_share(rows):
 def default_arrival_eta_range(today):
     today = pd.Timestamp(today)
     return (
-        (today - pd.Timedelta(days=7)).date(),
+        today.replace(day=1).date(),
         (today + pd.offsets.MonthEnd(0)).date(),
     )
 
