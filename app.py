@@ -65,7 +65,7 @@ show_intelligent_lfd = intelligent_operations.show_intelligent_lfd
 show_ai_fee_review = intelligent_operations.show_ai_fee_review
 show_supplier_pickup_performance = intelligent_operations.show_supplier_pickup_performance
 
-APP_VERSION = "6.0"
+APP_VERSION = "6.4.0"
 APP_NAME = "VevorGTMS"
 st.set_page_config(page_title=f"司顺国际物流港后运营工作台 · {APP_NAME} {APP_VERSION}", page_icon="🚢", layout="wide")
 apply_theme()
@@ -232,7 +232,8 @@ with st.sidebar:
         if module.endswith("非美国"):
             workbench_views["非美国港后供应商总览"] = workbench_views.pop("全美港后供应商总览")
             workbench_views.pop("港后供应商KPI考核")
-        view = st.selectbox("工作台视图", list(workbench_views), key="gtms_workbench_view_"+module)
+        st.caption("V6.4.0 · 新版运营工作台")
+        view = st.radio("工作台视图", list(workbench_views), key="gtms_workbench_view_v640_"+module)
         page = workbench_views[view]
     render_sidebar_account()
 
