@@ -860,12 +860,12 @@ elif page == "运营总览":
                         todo_rows = todo_rows.sort_values(["仓库", "超期天数"], ascending=[True, False])
                         st.caption(f"当前明细 {len(todo_rows):,} 柜；按台账计划日期判断超期，缺少实际节点记录需核实。")
                     operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
-            st.caption("各类待办可能重叠；缺少节点记录需核实。")
                 if non_us_workbench:
                     with st.container(border=True):
                         render_todo_detail()
                 else:
                     st.dialog("待办明细", width="large")(render_todo_detail)()
+            st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
                 detail_label, detail_mask = metric_masks[selected_metric]
