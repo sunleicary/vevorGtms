@@ -105,21 +105,22 @@ def show_global_overview(df, non_us=False):
     data = _prepare(df)
     valid = data["统计日期_dt"].dropna()
     years = sorted(valid.dt.year.unique().astype(int).tolist(), reverse=True)
-    f1, f2, f3 = st.columns([1, 1.5, 1.5])
-    with f1:
-        mode = st.selectbox("数据时间口径", ["全部历史记录", "按统计日期"], key="global_mode")
-    with f2:
-        if mode == "按统计日期" and years:
-            yr = st.selectbox("ETA年份", years, index=years.index(2026) if 2026 in years else 0, key="global_year")
-        else:
-            yr = None
-            st.caption("沿用左侧筛选；统计日期：ETA日期 → 目的港预计卸柜时间 → ETA（计算）")
-    with f3:
-        if yr is not None:
-            dates = st.date_input("统计日期区间", (date(yr, 1, 1), date(yr, 12, 31)),
-                                  key=f"global_dates_{yr}")
-        else:
-            dates = None
+    with st.expander("筛选条件", expanded=False):
+        f1, f2, f3 = st.columns([1, 1.5, 1.5])
+        with f1:
+            mode = st.selectbox("数据时间口径", ["全部历史记录", "按统计日期"], key="global_mode")
+        with f2:
+            if mode == "按统计日期" and years:
+                yr = st.selectbox("ETA年份", years, index=years.index(2026) if 2026 in years else 0, key="global_year")
+            else:
+                yr = None
+                st.caption("沿用左侧筛选；统计日期：ETA日期 → 目的港预计卸柜时间 → ETA（计算）")
+        with f3:
+            if yr is not None:
+                dates = st.date_input("统计日期区间", (date(yr, 1, 1), date(yr, 12, 31)),
+                                      key=f"global_dates_{yr}")
+            else:
+                dates = None
     if mode == "按统计日期":
         if not years:
             st.warning("无有效 ETA 日期，请使用全部历史记录模式。")
