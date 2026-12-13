@@ -754,12 +754,36 @@ elif page == "运营总览":
                 todo = operations_cockpit.calculate(z, todo_today)
                 todo_fields = operations_cockpit.RISKS
                 todo_total = int(todo[todo_fields].any(axis=1).sum())
-                st.caption("按当前区域、拖车商及ETA筛选生成；暂未按个人责任人分配。上方三项沿用原总览口径，与下方待办可能重叠。")
-                with st.expander(f"全部运营待办 · {todo_total:,} 柜（去重）", expanded=False):
-                    operations_cockpit.cards(todo, todo_fields)
-                    todo_choice = st.selectbox("待办类型", ["全部待办"] + todo_fields, key=f"overview_todo_type_{i}")
+                st.caption(f"全部运营待办 · {todo_total:,} 柜（按台账记录去重）｜按当前区域、拖车商及 ETA 筛选；暂未按个人责任人分配。")
+                todo_groups = [
+                    ("紧急处理", ["LFD已超期", "LFD今日到期", "送仓超期", "还空超期"]),
+                    ("今日执行", ["今日应送未送", "今日应还未还", "可提未约仓"]),
+                    ("风险与信息核实", ["LFD未来3天", "缺少LFD", "卸柜待反馈"]),
+                ]
+                todo_key = f"overview_todo_selected_{i}"
+                for group_idx, (col, (group_label, fields)) in enumerate(zip(st.columns(3), todo_groups)):
+                    with col:
+                        with st.container(border=True, key=f"overview_todo_group_{i}_{group_idx}"):
+                            st.markdown(f"##### {group_label}")
+                            for field_idx, field in enumerate(fields):
+                                count = int(todo[field].sum())
+                                if st.button(f"{field}  ·  **{count:,}**  ›", key=f"overview_todo_row_{i}_{group_idx}_{field_idx}", use_container_width=True, disabled=count == 0):
+                                    st.session_state[todo_key] = None if st.session_state.get(todo_key) == field else field
+                                    st.rerun()
+                if st.button("查看全部待办", key=f"overview_todo_all_{i}", disabled=todo_total == 0):
+                    st.session_state[todo_key] = None if st.session_state.get(todo_key) == "全部待办" else "全部待办"
+                    st.rerun()
+                todo_choice = st.session_state.get(todo_key)
+                if todo_choice in ["全部待办"] + todo_fields:
                     todo_mask = todo[todo_fields].any(axis=1) if todo_choice == "全部待办" else todo[todo_choice]
-                    operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
+                    with st.container(border=True):
+                        todo_header, todo_close = st.columns([5, 1])
+                        todo_header.markdown(f"##### {todo_choice} · {int(todo_mask.sum()):,} 柜")
+                        if todo_close.button("收起待办明细", key=f"overview_todo_close_{i}"):
+                            st.session_state[todo_key] = None
+                            st.rerun()
+                        operations_cockpit.details(todo.loc[todo_mask], f"overview_todo_export_{i}")
+                st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
                 detail_label, detail_mask = metric_masks[selected_metric]
