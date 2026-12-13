@@ -88,7 +88,7 @@ def region(value):
     }
     return next((name for name, keys in mappings.items() if any(k in s for k in keys)), "其他区域")
 
-def grid(data, key="default"):
+def grid(data, key="default", height=450):
     columns = ["排柜单号", "箱号", "柜号显示", "区域", "目的仓", "船公司", "实际船名", "实际航次",
                "ETA日期", "ATA日期", "港后拖车行", "LFD", "进口实际提箱时间", "预计还柜时间",
                "实际送仓时间", "实际还柜日期", "风险"]
@@ -103,7 +103,7 @@ def grid(data, key="default"):
         if field not in data.columns:
             data[field] = ""
     visible = data[columns].rename(columns={"柜号显示": "显示柜号", "LFD": "提柜LFD", "预计还柜时间": "还柜LFD"})
-    st.dataframe(visible, hide_index=True, use_container_width=True, height=450)
+    st.dataframe(visible, hide_index=True, use_container_width=True, height=height)
     st.download_button("导出当前结果 CSV",
                        visible.to_csv(index=False).encode("utf-8-sig"),
                        file_name="港后货柜查询.csv", mime="text/csv",
@@ -798,7 +798,7 @@ elif page == "运营总览":
                             .reset_index().rename(columns={"供应商": "港后供应商"})
                             .sort_values(["超期柜量", "最大超期天数", "港后供应商"], ascending=[False, False, True]))
                         st.markdown("##### 按港后供应商汇总")
-                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True, height= min(300, 38 + 35 * len(supplier_summary)) if non_us_workbench else min(180, 38 + 35 * len(supplier_summary)))
                         supplier_options = supplier_summary["港后供应商"].tolist()
                         supplier_choice = st.selectbox("查看港后供应商超期货柜", ["全部供应商"] + supplier_options, key=f"overview_todo_lfd_supplier_{i}")
                         if supplier_choice != "全部供应商":
@@ -811,7 +811,7 @@ elif page == "运营总览":
                             .rename(columns={"供应商": "港后供应商"})
                             .sort_values(["今日到期柜量", "港后供应商"], ascending=[False, True]))
                         st.markdown("##### 按港后供应商汇总")
-                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True, height= min(300, 38 + 35 * len(supplier_summary)) if non_us_workbench else min(180, 38 + 35 * len(supplier_summary)))
                         supplier_options = supplier_summary["港后供应商"].tolist()
                         supplier_choice = st.selectbox("查看港后供应商今日到期货柜", ["全部供应商"] + supplier_options, key=f"overview_todo_lfd_today_supplier_{i}")
                         if supplier_choice != "全部供应商":
@@ -825,7 +825,7 @@ elif page == "运营总览":
                             .rename(columns={"供应商": "港后供应商"})
                             .sort_values([count_label, "港后供应商"], ascending=[False, True]))
                         st.markdown("##### 按港后供应商汇总")
-                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True, height= min(300, 38 + 35 * len(supplier_summary)) if non_us_workbench else min(180, 38 + 35 * len(supplier_summary)))
                         supplier_choice = st.selectbox("查看港后供应商货柜明细", ["全部供应商"] + supplier_summary["港后供应商"].tolist(), key=f"overview_todo_lfd_other_{i}_{todo_choice}")
                         if supplier_choice != "全部供应商":
                             todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
@@ -839,7 +839,7 @@ elif page == "运营总览":
                             .rename(columns={"供应商": "港后供应商"})
                             .sort_values([count_label, "港后供应商"], ascending=[False, True]))
                         st.markdown("##### 按港后供应商汇总")
-                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                        st.dataframe(supplier_summary, hide_index=True, use_container_width=True, height= min(300, 38 + 35 * len(supplier_summary)) if non_us_workbench else min(180, 38 + 35 * len(supplier_summary)))
                         supplier_choice = st.selectbox("查看港后供应商货柜明细", ["全部供应商"] + supplier_summary["港后供应商"].tolist(), key=f"overview_todo_execution_supplier_{i}_{todo_choice}")
                         if supplier_choice != "全部供应商":
                             todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
@@ -853,18 +853,15 @@ elif page == "运营总览":
                             .reset_index().rename(columns={"仓库": "海外仓"})
                             .sort_values(["超期柜量", "最大超期天数", "海外仓"], ascending=[False, False, True]))
                         st.markdown("##### 按海外仓汇总")
-                        st.dataframe(warehouse_summary, hide_index=True, use_container_width=True)
+                        st.dataframe(warehouse_summary, hide_index=True, use_container_width=True, height=min(300, 38 + 35 * len(warehouse_summary)) if non_us_workbench else min(180, 38 + 35 * len(warehouse_summary)))
                         warehouse_choice = st.selectbox("查看海外仓超期货柜", ["全部海外仓"] + warehouse_summary["海外仓"].tolist(), key=f"overview_todo_wh_{i}_{due_col}")
                         if warehouse_choice != "全部海外仓":
                             todo_rows = todo_rows.loc[todo_rows["仓库"].eq(warehouse_choice)]
                         todo_rows = todo_rows.sort_values(["仓库", "超期天数"], ascending=[True, False])
                         st.caption(f"当前明细 {len(todo_rows):,} 柜；按台账计划日期判断超期，缺少实际节点记录需核实。")
-                    operations_cockpit.details(todo_rows, f"overview_todo_export_{i}")
-                if non_us_workbench:
-                    with st.container(border=True):
-                        render_todo_detail()
-                else:
-                    st.dialog("待办明细", width="large")(render_todo_detail)()
+                    operations_cockpit.details(todo_rows, f"overview_todo_export_{i}", height=400 if non_us_workbench else 280)
+                with st.container(border=True, key=f"overview_inline_detail_{i}_render_todo_detail"):
+                    render_todo_detail()
             st.caption("各类待办可能重叠；缺少节点记录需核实。")
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
@@ -877,12 +874,9 @@ elif page == "运营总览":
                         st.session_state[selected_metric_key] = None
                         st.rerun()
                     st.caption("明细受当前区域、拖车商及 ETA 范围筛选影响；缺少提柜记录不代表确认未提柜。")
-                    grid(detail_rows, key=f"metric_detail_{i}_{selected_metric}")
-                if non_us_workbench:
-                    with st.container(border=True):
-                        render_metric_detail()
-                else:
-                    st.dialog("货柜运营明细", width="large")(render_metric_detail)()
+                    grid(detail_rows, key=f"metric_detail_{i}_{selected_metric}", height=450 if non_us_workbench else 280)
+                with st.container(border=True, key=f"overview_inline_detail_{i}_render_metric_detail"):
+                    render_metric_detail()
 
 
 elif page == "货柜查询":
