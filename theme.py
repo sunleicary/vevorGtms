@@ -156,6 +156,15 @@ div[class*="st-key-overview_metric_"] button p strong {font-size:28px!important;
 [data-testid="stSidebar"] [class*="st-key-gtms_tree_"] button p {text-align:left!important;width:100%!important;margin:0!important}
 [data-testid="stSidebar"] [data-testid="stExpander"] summary {justify-content:flex-start!important;text-align:left!important}
 [data-testid="stSidebar"] [data-testid="stExpander"] summary p {text-align:left!important}
+
+/* Third-level navigation: inherit the graphite sidebar palette. */
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button {background:transparent!important;color:#dbe5f2!important;border:0!important;border-left:3px solid transparent!important;border-radius:6px!important;padding:6px 8px 6px 24px!important;min-height:34px!important;box-shadow:none!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button p {color:inherit!important;font-weight:500!important;white-space:normal!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button:hover {background:#304762!important;color:#fff!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button[kind="primary"] {background:#304e69!important;color:#fff!important;border-left:3px solid #83b8e8!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button[kind="primary"] p {font-weight:650!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button[kind="primary"]:hover {background:#395b78!important}
+[data-testid="stSidebar"] [class*="st-key-gtms_tree_us_child_"] button:focus-visible {outline:2px solid #83b8e8!important;outline-offset:-2px}
 </style>'''
 
 def _numbered_display(renderer):
