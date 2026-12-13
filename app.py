@@ -824,6 +824,19 @@ elif page == "运营总览":
                             todo_rows["_lfd_sort"] = pd.to_datetime(todo_rows["LFD"], errors="coerce", format="mixed")
                             todo_rows = todo_rows.sort_values(["供应商", "_lfd_sort"], na_position="last")
                             st.caption(f"当前明细 {len(todo_rows):,} 柜；缺少节点记录需核实。")
+                        elif todo_choice in ["今日应送未送", "今日应还未还", "可提未约仓"]:
+                            count_label = todo_choice + "柜量"
+                            supplier_summary = (todo_rows.groupby("供应商", dropna=False)
+                                .size().reset_index(name=count_label)
+                                .rename(columns={"供应商": "港后供应商"})
+                                .sort_values([count_label, "港后供应商"], ascending=[False, True]))
+                            st.markdown("##### 按港后供应商汇总")
+                            st.dataframe(supplier_summary, hide_index=True, use_container_width=True)
+                            supplier_choice = st.selectbox("查看港后供应商货柜明细", ["全部供应商"] + supplier_summary["港后供应商"].tolist(), key=f"overview_todo_execution_supplier_{i}_{todo_choice}")
+                            if supplier_choice != "全部供应商":
+                                todo_rows = todo_rows.loc[todo_rows["供应商"].eq(supplier_choice)]
+                            todo_rows = todo_rows.sort_values("供应商", kind="stable")
+                            st.caption(f"当前明细 {len(todo_rows):,} 柜；缺少节点记录需核实。")
                         elif todo_choice in ["送仓超期", "还空超期"]:
                             due_col = "预约日期" if todo_choice == "送仓超期" else "还空计划日期"
                             todo_rows["超期天数"] = (todo_today - todo_rows[due_col]).dt.days
