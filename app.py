@@ -548,7 +548,8 @@ if page == "运营总览" and module == "港后运营工作台-美国":
 from contextlib import nullcontext
 arrival_monitor = page in ARRIVAL_PAGES
 workbench_filter = module in ("港后运营工作台-美国", "港后运营工作台-非美国")
-with (nullcontext() if (arrival_monitor or workbench_filter) else st.expander("筛选条件 · 运营数据", expanded=False)):
+do_filter = st.expander("筛选条件", expanded=False) if page == "港后拖车商DO分配" else None
+with (nullcontext() if (arrival_monitor or workbench_filter) else do_filter if do_filter is not None else st.expander("筛选条件 · 运营数据", expanded=False)):
     # Keep a global option, but default to all US destinations.
     us_mask = df["目的仓国家"].map(is_us_country)
     country_names = df["目的仓国家"].fillna("").astype(str).str.strip()
@@ -703,7 +704,7 @@ if eta_enabled:
 st.caption(f"当前记录：{len(df):,} 柜")
 
 if page == "港后拖车商DO分配":
-    show_do_assignment(user, DB, df)
+    show_do_assignment(user, DB, df, filter_container=do_filter)
     st.stop()
 
 
