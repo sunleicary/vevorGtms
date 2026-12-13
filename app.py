@@ -919,7 +919,7 @@ elif page == "运营总览":
                                 "view": {"stroke": None},
                             }, use_container_width=True, key=f"overview_supplier_share_{i}")
                             st.caption("色块显示柜量与占比；占比不足13%的色块请悬停查看，避免标签重叠。")
-            if not z.empty:
+            if non_us_workbench and not z.empty:
                 with st.expander("🔎 区域柜量及港后拖车商占比 · 条件查询", expanded=False):
                     st.caption("在当前 ETA、区域和拖车商全局筛选范围内进一步查询；占比以所选区域的全部货柜为分母。")
                     query_data = z[["区域", "港后拖车行"]].copy()
