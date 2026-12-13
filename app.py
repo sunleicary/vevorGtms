@@ -1013,13 +1013,14 @@ elif page == "运营总览":
                     summary.to_csv(index=False).encode("utf-8-sig"),
                     file_name="美国港后船舶靠港计划.csv",
                     mime="text/csv", key=f"ship_schedule_export_{i}")
-            st.subheader("重点货柜明细")
-            choices = st.multiselect("风险筛选", ["LFD已过/提箱待核实", "LFD 3天内", "提箱晚于LFD", "缺少LFD"],
-                                    default=["LFD已过/提箱待核实", "LFD 3天内", "提箱晚于LFD"],
-                                    key=f"overview_filter_{i}")
-            focused = z[z["风险"].isin(choices)].sort_values("LFD_dt", na_position="last")
-            st.caption(f"匹配 {len(focused):,} 条；缺少提柜记录不等于确认未提柜。")
-            grid(focused.head(1000), key=f"overview_{i}")
+            if non_us_workbench:
+                st.subheader("重点货柜明细")
+                choices = st.multiselect("风险筛选", ["LFD已过/提箱待核实", "LFD 3天内", "提箱晚于LFD", "缺少LFD"],
+                                        default=["LFD已过/提箱待核实", "LFD 3天内", "提箱晚于LFD"],
+                                        key=f"overview_filter_{i}")
+                focused = z[z["风险"].isin(choices)].sort_values("LFD_dt", na_position="last")
+                st.caption(f"匹配 {len(focused):,} 条；缺少提柜记录不等于确认未提柜。")
+                grid(focused.head(1000), key=f"overview_{i}")
 elif page == "货柜查询":
     term = st.text_input("搜索柜号 / 提单号 / 船名 / 排柜单号")
     if term:
