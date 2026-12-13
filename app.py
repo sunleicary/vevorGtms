@@ -547,7 +547,8 @@ if page == "运营总览" and module == "港后运营工作台-美国":
 # The date range is inclusive; missing/invalid ETA is excluded only when a range is enabled.
 from contextlib import nullcontext
 arrival_monitor = page in ARRIVAL_PAGES
-with (nullcontext() if arrival_monitor else st.expander("筛选条件 · 运营数据", expanded=False)):
+workbench_filter = module in ("港后运营工作台-美国", "港后运营工作台-非美国")
+with (nullcontext() if (arrival_monitor or workbench_filter) else st.expander("筛选条件 · 运营数据", expanded=False)):
     # Keep a global option, but default to all US destinations.
     us_mask = df["目的仓国家"].map(is_us_country)
     country_names = df["目的仓国家"].fillna("").astype(str).str.strip()
@@ -581,7 +582,7 @@ with (nullcontext() if arrival_monitor else st.expander("筛选条件 · 运营�
     region_key = "gtms_filter_non_us_country" if module == "港后运营工作台-非美国" else "gtms_filter_region"
     if st.session_state.get(region_key) not in region_options:
         st.session_state[region_key] = region_options[0]
-    selected_region = country_all if arrival_monitor else st.selectbox("目的仓国家" if module == "港后运营工作台-非美国" else "运营区域", region_options, key=region_key)
+    selected_region = country_all if arrival_monitor else region_options[0] if workbench_filter else st.selectbox("目的仓国家" if module == "港后运营工作台-非美国" else "运营区域", region_options, key=region_key)
     if module == "港后运营工作台-非美国":
         scope = df.loc[~us_mask & (True if selected_region == "非美国所有国家" else country_names.replace("", "国家未填写").eq(selected_region))]
     elif module == "港后运营工作台-美国":
@@ -604,7 +605,7 @@ with (nullcontext() if arrival_monitor else st.expander("筛选条件 · 运营�
     supplier_key = "gtms_filter_non_us_supplier" if module == "港后运营工作台-非美国" else "gtms_filter_supplier"
     if st.session_state.get(supplier_key) not in supplier_choices:
         st.session_state[supplier_key] = supplier_choices[0]
-    selected_supplier = supplier_choices[0] if arrival_monitor else st.selectbox("港后拖车商", supplier_choices, key=supplier_key)
+    selected_supplier = supplier_choices[0] if (arrival_monitor or workbench_filter) else st.selectbox("港后拖车商", supplier_choices, key=supplier_key)
     if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
         non_us_workbench = module.endswith("非美国")
         today_filter = date.today()
@@ -612,9 +613,9 @@ with (nullcontext() if arrival_monitor else st.expander("筛选条件 · 运营�
         default_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
         if page in ("港后运营驾驶舱", "今日运营待办", "货柜全生命周期监控", "未来14天运营压力预测", "港后供应商运营分析", "海外仓接收与送仓分析", "LFD及异常费用风险"):
             st.caption("当前视图使用全量台账，ETA范围不限制运营风险。")
-        eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key=eta_prefix+"_eta_enabled")
+        eta_enabled = True
         eta_range = st.date_input("ETA范围（含起止日）", value=default_range,
-                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_range", disabled=not eta_enabled)
+                                  format="YYYY/MM/DD", key=eta_prefix+"_eta_range")
     else:
         eta_enabled = True if arrival_monitor else st.checkbox("启用 ETA 范围筛选", value=True, key="gtms_filter_eta_enabled")
         eta_range = None
