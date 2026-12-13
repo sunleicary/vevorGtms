@@ -55,12 +55,13 @@ def show_intelligent_lfd(df, non_us=False):
     x.loc[days.between(2,3).fillna(False),"预警"] = labels[3]
     regions = [] if non_us else ["新泽西 NJ","萨凡纳 SAV","洛杉矶 LA/LB","休斯顿 HOU","芝加哥 CHI","亚特兰大 ATL"]
     regions += sorted(set(x[dimension])-set(regions))
-    a,b = st.columns(2)
-    region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2")
-    scope = x if region=="全部" else x[x[dimension].eq(region)]
-    supplier = b.selectbox("港后拖车商",["全部"]+sorted(scope["港后拖车行"].unique()),key="int_lfd_supplier_v2")
-    if supplier!="全部":
-        scope=scope[scope["港后拖车行"].eq(supplier)]
+    with st.expander("筛选条件", expanded=False):
+        a,b = st.columns(2)
+        region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2")
+        scope = x if region=="全部" else x[x[dimension].eq(region)]
+        supplier = b.selectbox("港后拖车商",["全部"]+sorted(scope["港后拖车行"].unique()),key="int_lfd_supplier_v2")
+        if supplier!="全部":
+            scope=scope[scope["港后拖车行"].eq(supplier)]
     st.subheader("LFD运营驾驶舱")
     st.caption("统计已卸柜且无实际提柜或后续完成记录的货柜；点击指标筛选下方明细。")
     status_key = "int_lfd_dashboard_status"
