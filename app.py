@@ -653,7 +653,7 @@ if module in ("港后运营工作台-美国", "港后运营工作台-非美国")
         if eta_range is None or len(eta_range) != 2:
             st.info("请选择完整的 ETA 起止日期。")
             st.stop()
-        cockpit_scope = cockpit_scope.loc[cockpit_scope["统计日期_dt"].dt.date.between(*eta_range)].copy()
+        cockpit_scope = cockpit_scope.loc[cockpit_scope["ETA日期_dt"].dt.date.between(*eta_range)].copy()
         operations_cockpit.show(cockpit_scope, page, module)
         st.stop()
 
@@ -668,7 +668,7 @@ if page == "货柜详情":
             default_rows = default_rows.iloc[0:0]
             period_label = "请选择完整ETA日期范围"
         else:
-            default_rows = default_rows.loc[default_rows["统计日期_dt"].dt.date.between(*eta_range)]
+            default_rows = default_rows.loc[default_rows["ETA日期_dt" if workbench_filter else "统计日期_dt"].dt.date.between(*eta_range)]
             period_label = f"{eta_range[0]:%Y/%m/%d} – {eta_range[1]:%Y/%m/%d}"
     import container_detail
     if getattr(container_detail, "DETAIL_SCHEMA_VERSION", 0) != 4:
@@ -701,11 +701,29 @@ if page in ARRIVAL_PAGES:
 if eta_enabled:
     if eta_range is not None and len(eta_range) == 2:
         start_eta, end_eta = eta_range
-        df = df[df["统计日期_dt"].dt.date.between(start_eta, end_eta)].copy()
+        eta_field = "ETA日期_dt" if workbench_filter else "统计日期_dt"
+        if workbench_filter:
+            eta_audit = df.copy()
+        df = df[df[eta_field].dt.date.between(start_eta, end_eta)].copy()
     else:
         st.info("请选择完整的 ETA 起止日期。")
         st.stop()
-st.caption(f"当前记录：{len(df):,} 柜")
+if workbench_filter and eta_enabled:
+    st.caption(f"当前记录：{len(df):,} 柜 · ETA日期：{start_eta:%Y/%m/%d} — {end_eta:%Y/%m/%d}（按排柜单号去重）")
+    with st.expander("ETA统计口径核对", expanded=False):
+        previous_start = today_filter - timedelta(days=14)
+        previous_end = today_filter + timedelta(days=14)
+        actual_eta = eta_audit["ETA日期_dt"].dt.date
+        fallback_eta = eta_audit["统计日期_dt"].dt.date
+        st.dataframe(pd.DataFrame([
+            {"统计口径":"当前所选区间（原始ETA日期）","柜量":len(df)},
+            {"统计口径":"当前所选区间（含备用日期）","柜量":int(fallback_eta.between(start_eta,end_eta).sum())},
+            {"统计口径":"旧前后14天区间（含备用日期）","柜量":int(fallback_eta.between(previous_start,previous_end).sum())},
+            {"统计口径":"当前区间内仅靠备用日期纳入的柜量","柜量":int((actual_eta.isna() & fallback_eta.between(start_eta,end_eta)).sum())},
+        ]), hide_index=True, use_container_width=True)
+        st.caption("核对范围为当前工作台国家范围及拖车商，未按下方区域视图细分；正式工作台仅按原始ETA日期筛选。")
+else:
+    st.caption(f"当前记录：{len(df):,} 柜")
 
 if page == "港后拖车商DO分配":
     show_do_assignment(user, DB, df, filter_container=do_filter)
