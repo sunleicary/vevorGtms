@@ -23,7 +23,7 @@ def show_intelligent_lfd(df, non_us=False):
     from datetime import datetime
     from zoneinfo import ZoneInfo
     today = datetime.now(ZoneInfo("America/New_York")).date()
-    st.caption(f"{'非美国' if non_us else '全美'}风险扫描 · {today}（美东日期）· 基于已导入台账，非实时码头状态；不受ETA筛选限制。")
+    st.caption(f"{'非美国' if non_us else '全美'}风险扫描 · {today}（美东日期）· 基于已导入台账，非实时码头状态；按所选ETA区间统计。")
     x = df.copy()
     if non_us:
         from arrival_europe_config import EU_ALIAS_TO_COUNTRY
@@ -56,12 +56,22 @@ def show_intelligent_lfd(df, non_us=False):
     regions = [] if non_us else ["新泽西 NJ","萨凡纳 SAV","洛杉矶 LA/LB","休斯顿 HOU","芝加哥 CHI","亚特兰大 ATL"]
     regions += sorted(set(x[dimension])-set(regions))
     with st.expander("筛选条件", expanded=False):
-        a,b = st.columns(2)
-        region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2")
+        a,b,c = st.columns([1,1,2])
+        suffix = "_non_us" if non_us else "_us"
+        region = a.selectbox(dimension_label,["全部"]+regions,key="int_lfd_region_v2"+suffix)
         scope = x if region=="全部" else x[x[dimension].eq(region)]
-        supplier = b.selectbox("港后拖车商",["全部"]+sorted(scope["港后拖车行"].unique()),key="int_lfd_supplier_v2")
+        supplier = b.selectbox("港后拖车商",["全部"]+sorted(scope["港后拖车行"].unique()),key="int_lfd_supplier_v2"+suffix)
         if supplier!="全部":
             scope=scope[scope["港后拖车行"].eq(supplier)]
+        from arrival_workbench import default_arrival_eta_range
+        period = c.date_input("ETA日期区间", value=default_arrival_eta_range(today), min_value=date(2000,1,1), max_value=date(2100,12,31), format="YYYY/MM/DD", key="int_lfd_eta"+suffix+today.strftime("_%Y_%m"))
+        if len(period)!=2:
+            st.info("请选择完整的ETA起止日期。")
+            return
+        eta = parsed("ETA日期").fillna(parsed("目的港预计卸柜时间")).fillna(parsed("ETA（计算）"))
+        missing_eta = int(eta.loc[scope.index].isna().sum())
+        scope = scope.loc[eta.loc[scope.index].between(*map(pd.Timestamp,period))].copy()
+        st.caption(f"ETA范围含起止日；缺少有效ETA的待提柜 {missing_eta} 柜未纳入当前统计。")
     st.subheader("LFD运营驾驶舱")
     st.caption("统计已卸柜且无实际提柜或后续完成记录的货柜；可在下方按风险等级筛选明细。")
     status_key = "int_lfd_dashboard_status"
