@@ -214,6 +214,13 @@ with st.sidebar:
     if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
         # Preserve all existing reporting functions inside the operations workbench.
         workbench_views = {
+            "港后运营驾驶舱": "港后运营驾驶舱",
+            "今日运营待办": "今日运营待办",
+            "货柜全生命周期监控": "货柜全生命周期监控",
+            "未来14天运营压力预测": "未来14天运营压力预测",
+            "港后供应商运营分析": "港后供应商运营分析",
+            "海外仓接收与送仓分析": "海外仓接收与送仓分析",
+            "LFD及异常费用风险": "LFD及异常费用风险",
             "运营总览": "运营总览",
             "全美港后供应商总览": "全美港后供应商总览",
             "货柜查询": "货柜查询",
@@ -549,6 +556,8 @@ with st.sidebar:
         today_filter = date.today()
         eta_prefix = "gtms_non_us_workbench" if non_us_workbench else "gtms_us_workbench"
         default_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
+        if page in ("港后运营驾驶舱", "今日运营待办", "货柜全生命周期监控", "未来14天运营压力预测", "港后供应商运营分析", "海外仓接收与送仓分析", "LFD及异常费用风险"):
+            st.caption("当前视图使用全量台账，ETA范围不限制运营风险。")
         eta_enabled = st.checkbox("启用 ETA 范围筛选", value=True, key=eta_prefix+"_eta_enabled")
         eta_range = st.date_input("ETA范围（含起止日）", value=default_range,
                                   format="YYYY/MM/DD", key=eta_prefix+"_eta_range", disabled=not eta_enabled)
@@ -564,6 +573,15 @@ with st.sidebar:
                 default_eta_range = (today_filter - timedelta(days=14), today_filter + timedelta(days=14))
                 eta_range_key = "gtms_filter_eta_range"
             eta_range = st.date_input("ETA范围（含起止日）", value=default_eta_range, key=eta_range_key)
+
+if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
+    import operations_cockpit
+    if page in operations_cockpit.VIEWS:
+        cockpit_scope = scope.copy()
+        if selected_supplier not in ("美国所有拖车商", "全部拖车商"):
+            cockpit_scope = cockpit_scope.loc[cockpit_scope["港后拖车行"].fillna("").astype(str).str.strip().eq(selected_supplier)]
+        operations_cockpit.show(cockpit_scope, page, module)
+        st.stop()
 
 if module in ("港后运营工作台-美国", "港后运营工作台-非美国"):
     overview_names = [None] + (sorted(scope["目的仓国家"].fillna("").astype(str).str.strip().replace("", "国家未填写").unique().tolist()) if non_us_workbench else ["新泽西 NJ", "萨凡纳 SAV", "洛杉矶 LA/LB", "休斯顿 HOU", "芝加哥 CHI", "亚特兰大 ATL"])
