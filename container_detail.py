@@ -1,19 +1,20 @@
 """Single-container detail view for the port operations dashboard."""
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 import pandas as pd
 import streamlit as st
 
-DETAIL_SCHEMA_VERSION = 4
+DETAIL_SCHEMA_VERSION = 5
 
-def show_container_detail(data, default_rows=None, period_label="全部日期", context="global"):
+def show_container_detail(data, default_rows=None, period_label="全部日期", context="global", unified=False):
     if default_rows is None:
         default_rows = data
-    prefix = "detail_v3_" + context
+    prefix = ("detail_v4_" if unified else "detail_v3_") + context
     def key(name):
         return prefix + "_" + name
     st.markdown('<div style="font-size:20px;font-weight:700;line-height:1.4">港后货柜详情</div>',unsafe_allow_html=True)
-    st.caption("默认按当前运营周期浏览；提交任意查询条件后，在全球历史数据中组合查询。")
+    if not unified:
+        st.caption("默认按当前运营周期浏览；提交任意查询条件后，在全球历史数据中组合查询。")
     if data.empty:
         st.info("当前数据库没有可查询的货柜记录。")
         return
@@ -23,28 +24,72 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
     def values(col):
         return sorted(v for v in data[col].fillna("").astype(str).str.strip().unique() if v and v.casefold() not in ("nan","none","null"))
     def reset():
+        if unified:
+            for name, value in (("dates", []), ("regions", []), ("all_dates", False)):
+                st.session_state[key(name)] = value
         for name, value in (("field","全部关键字段"),("term",""),("country",[]),("warehouse",[]),("vendor",[])):
             st.session_state[key(name)] = value
         st.session_state[key("criteria")] = None
         st.session_state[key("position")] = 0
-    with st.expander("筛选条件 · 货柜查询", expanded=False):
-        with st.form(key("form")):
-            a,b,c,d,e,f = st.columns([1.15,2.1,1.2,1.2,1.3,0.75], vertical_alignment="bottom")
-            field = a.selectbox("查询字段", list(fields), key=key("field"))
-            term = b.text_input("查询关键字", placeholder="箱号 / 排柜单号 / 提单号", key=key("term"))
-            countries = c.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部")
-            warehouses = d.multiselect("目的仓", values("目的仓"), key=key("warehouse"), placeholder="全部")
-            vendors = e.multiselect("港后拖车商", values("港后拖车行"), key=key("vendor"), placeholder="全部")
-            submitted = f.form_submit_button("查询", type="primary", use_container_width=True)
-        st.button("重置 · 返回当前ETA周期", key=key("reset"), on_click=reset)
-    if submitted:
-        st.session_state[key("criteria")] = (field,term.strip(),countries,warehouses,vendors)
-        st.session_state[key("position")] = 0
-    criteria = st.session_state.get(key("criteria"))
-    active = bool(criteria and any(criteria[1:]))
-    matched = data if active else default_rows
+    if unified:
+        today = date.today()
+        window = (today - timedelta(days=14), today + timedelta(days=14))
+        st.caption("默认浏览今天前后各 14 天。填写查询条件后，ETA 留空可查全部历史，选定日期则限定范围。")
+        with st.expander("筛选条件 · 货柜查询", expanded=False):
+            with st.form(key("form"), border=False):
+                a,b,c = st.columns([1,2,1.5])
+                field = a.selectbox("查询字段", list(fields), key=key("field"))
+                term = b.text_input("查询关键字", placeholder="箱号 / 排柜单号 / 提单号 / 船名 / 航次", key=key("term"))
+                dates = c.date_input("ETA 范围（含起止日）", value=[], key=key("dates"))
+                a,b,c,d = st.columns(4)
+                countries = a.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部")
+                regions = b.multiselect("运营区域", values("区域"), key=key("regions"), placeholder="全球所有区域")
+                warehouses = c.multiselect("目的仓", values("目的仓"), key=key("warehouse"), placeholder="全部")
+                vendors = d.multiselect("港后拖车商", values("港后拖车行"), key=key("vendor"), placeholder="全部")
+                a,b,c = st.columns([1,1,3])
+                submitted = a.form_submit_button("查询", type="primary", use_container_width=True)
+                b.form_submit_button("重置", on_click=reset, use_container_width=True)
+                all_dates = c.checkbox("不限制日期（无其他条件时浏览全部历史）", key=key("all_dates"))
+        if submitted:
+            st.session_state[key("criteria")] = (field, term.strip(), countries, warehouses, vendors,
+                                                   regions, tuple(dates or ()), all_dates)
+            st.session_state[key("position")] = 0
+        criteria = st.session_state.get(key("criteria"))
+        active = bool(criteria and any(criteria[1:]))
+        field,term,countries,warehouses,vendors,regions,dates,all_dates = criteria or (
+            "全部关键字段","",[],[],[],[],(),False)
+        if dates and all_dates:
+            st.warning("已选择 ETA 日期，请取消“不限制日期”或清空日期后查询。")
+            return
+        if len(dates) == 1:
+            st.warning("请补选 ETA 结束日期后查询。")
+            return
+        dates = dates if active else window
+        if dates:
+            default_rows = data.loc[data["统计日期_dt"].dt.date.between(*dates)]
+            period_label = f"{dates[0]:%Y/%m/%d} – {dates[1]:%Y/%m/%d}"
+        matched = default_rows
+        if regions:
+            matched = matched.loc[matched["区域"].fillna("").astype(str).str.strip().isin(regions)]
+    else:
+        with st.expander("筛选条件 · 货柜查询", expanded=False):
+            with st.form(key("form")):
+                a,b,c,d,e,f = st.columns([1.15,2.1,1.2,1.2,1.3,0.75], vertical_alignment="bottom")
+                field = a.selectbox("查询字段", list(fields), key=key("field"))
+                term = b.text_input("查询关键字", placeholder="箱号 / 排柜单号 / 提单号", key=key("term"))
+                countries = c.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部")
+                warehouses = d.multiselect("目的仓", values("目的仓"), key=key("warehouse"), placeholder="全部")
+                vendors = e.multiselect("港后拖车商", values("港后拖车行"), key=key("vendor"), placeholder="全部")
+                submitted = f.form_submit_button("查询", type="primary", use_container_width=True)
+            st.button("重置 · 返回当前ETA周期", key=key("reset"), on_click=reset)
+        if submitted:
+            st.session_state[key("criteria")] = (field,term.strip(),countries,warehouses,vendors)
+            st.session_state[key("position")] = 0
+        criteria = st.session_state.get(key("criteria"))
+        active = bool(criteria and any(criteria[1:]))
+        matched = data if active else default_rows
     if active:
-        field,term,countries,warehouses,vendors = criteria
+        field,term,countries,warehouses,vendors = criteria[:5]
         if term:
             mask = matched[fields[field]].fillna("").astype(str).apply(
                 lambda col: col.str.contains(term, case=False, regex=False)).any(axis=1)
@@ -55,10 +100,14 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
     matched = matched.sort_values(["统计日期_dt","排柜单号"], ascending=[False,True], na_position="last").reset_index(drop=True)
     with st.container(border=True):
         a,b,c = st.columns([1,1,2])
-        a.metric("当前周期柜量", f"{len(default_rows):,}")
+        a.metric("日期范围内柜量" if unified else "当前周期柜量", f"{len(default_rows):,}")
         b.metric("匹配货柜", f"{len(matched):,}")
-        c.markdown("**全球历史查询**" if active else "**当前ETA周期浏览**")
-        c.caption("不受左侧筛选限制" if active else "ETA · "+period_label)
+        if unified:
+            c.markdown("**组合查询**" if active else "**当前 ETA 周期浏览**")
+            c.caption("ETA · " + period_label)
+        else:
+            c.markdown("**全球历史查询**" if active else "**当前ETA周期浏览**")
+            c.caption("不受左侧筛选限制" if active else "ETA · "+period_label)
         if matched.empty:
             st.info("未找到匹配货柜，请调整查询条件。" if active else "当前ETA周期没有货柜，可输入条件查询全球历史数据。")
             return
