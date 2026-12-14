@@ -263,6 +263,16 @@ if module == "系统使用情况分析":
 
 def show_help_center(user, allowed_modules):
     st.title("帮助中心（系统使用指南）")
+    from pathlib import Path
+    import base64
+    architecture = Path(__file__).resolve().parent / "assets" / "tms_architecture_v8.b64"
+    if architecture.is_file():
+        try:
+            image_bytes = base64.b64decode(architecture.read_bytes(), validate=True)
+            st.image(image_bytes, caption="VEVOR TMS 8.0 系统应用功能架构图", use_container_width=True)
+            st.download_button("查看或保存高清原图", image_bytes, file_name="tms_architecture_v8.png", mime="image/png")
+        except (ValueError, OSError):
+            st.warning("架构图暂不可用，请联系管理员。")
     st.caption("7.0 · 从分析型系统向应用系统升级 · 操作指南")
     st.info("首次使用：登录 → 展开左侧菜单 → 选择有权限的模块 → 设置筛选条件 → 查看明细或导出（如页面支持）。")
     guides = [
