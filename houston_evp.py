@@ -24,11 +24,11 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def fetch(request, stage):
+def fetch(request, stage, allow_list=False):
     try:
         with build_opener(NoRedirect).open(request, timeout=15) as response:
             obj = json.load(response)
-        if isinstance(obj, dict):
+        if isinstance(obj, dict) or (allow_list and isinstance(obj, list)):
             return obj
     except HTTPError as exc:
         hint = {401: "请核对港口凭据", 403: "请核对接口授权", 429: "请稍后重试"}.get(exc.code, "请联系管理员")

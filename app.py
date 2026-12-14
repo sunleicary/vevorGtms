@@ -164,6 +164,13 @@ with st.sidebar:
     navigation = auth.navigation_for(user)
     allowed_modules = permitted_modules(user)
 
+    gpa_page = "萨凡纳港海柜状态查询"
+    if ("货柜详细信息查询" in allowed_modules and
+            (is_admin(user) or auth.canonical_role(user["role"]) == "港后运营人员")):
+        navigation["港后业务执行"].insert(4, gpa_page)
+        allowed_modules.add(gpa_page)
+        if st.query_params.get("port") == "sav":
+            st.session_state["gtms_active_module"] = gpa_page
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
     # Tree navigation: expand/collapse first-level groups and click child pages.
     short_labels = {
@@ -203,6 +210,8 @@ with st.sidebar:
                     type="primary" if active else "secondary",
                 ):
                     st.session_state.pop("twin_view", None)
+                    if st.query_params.get("port") == "sav":
+                        del st.query_params["port"]
                     st.session_state["gtms_active_module"] = item
                     st.rerun()
 
@@ -248,6 +257,8 @@ with st.sidebar:
             for twin_view in twin_views:
                 if st.button(twin_view, key="twin_nav_"+twin_view, use_container_width=True):
                     st.session_state["gtms_active_module"] = "港后运营工作台-美国"
+                    if st.query_params.get("port") == "sav":
+                        del st.query_params["port"]
                     st.session_state["twin_view"] = twin_view
                     st.rerun()
         if module == "港后运营工作台-美国" and st.session_state.get("twin_view") in twin_views:
@@ -268,6 +279,10 @@ if module not in allowed_modules:
 
 import system_usage
 system_usage.record(user, module, APP_NAME)
+if module == gpa_page:
+    from savannah_gpa import show
+    show(is_admin(user))
+    st.stop()
 if module == "系统使用情况分析":
     system_usage.show(user, APP_NAME)
     st.stop()
