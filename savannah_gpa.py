@@ -127,7 +127,7 @@ def describe(row):
 
 def show(admin):
     import streamlit as st
-    st.title("萨凡纳港海柜状态查询")
+    st.title("萨凡纳港口海柜状态查询")
     st.caption("SAV  /  Georgia Ports Authority · 进口重柜   ｜   GPA 不提供码头或航司 LFD")
     try:
         sealed = initialize()

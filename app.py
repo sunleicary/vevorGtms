@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-15" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-16" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     try:
         reload(auth)
     except ImportError:
@@ -164,13 +164,9 @@ with st.sidebar:
     navigation = auth.navigation_for(user)
     allowed_modules = permitted_modules(user)
 
-    gpa_page = "萨凡纳港海柜状态查询"
-    if ("货柜详细信息查询" in allowed_modules and
-            (is_admin(user) or auth.canonical_role(user["role"]) == "港后运营人员")):
-        navigation["港后业务执行"].insert(4, gpa_page)
-        allowed_modules.add(gpa_page)
-        if st.query_params.get("port") == "sav":
-            st.session_state["gtms_active_module"] = gpa_page
+    gpa_page = "萨凡纳港口海柜状态查询"
+    if gpa_page in allowed_modules and st.query_params.get("port") == "sav":
+        st.session_state["gtms_active_module"] = gpa_page
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
     # Tree navigation: expand/collapse first-level groups and click child pages.
     short_labels = {
@@ -312,6 +308,7 @@ def show_help_center(user, allowed_modules):
         ("智能LFD预警-美国", "港后LFD智能预警管理", "查看超期、今日到期、未来1–3天及缺少LFD四类风险；按区域、拖车商及风险等级筛选，核实ETA、ATA、卸柜、提箱和LFD，导出CSV或复制催办文案发送。"),
         ("智能LFD预警-非美国", "港后LFD智能预警管理-非美国", "操作与美国相同，按目的仓国家汇总。当前统一按美东日期判断风险；需核实当地码头最新LFD。"),
         ("港后拖车商DO分配", "港后拖车商DO分配", "进入DO分配页面，核对排柜单号、区域及供应商，按页面提供的操作完成分配；提交前检查对象是否正确。"),
+        ("萨凡纳港口海柜状态查询", "萨凡纳港口海柜状态查询", "输入 1–50 个柜号查询 GPA 可提状态，或查看已有缓存。所有用户每小时共享一次港口查询。"),
         ("货柜详细信息查询", "货柜详细信息查询", "通过页面查询条件定位货柜，核对排柜单号及箱号，查看运输节点及时间记录。排柜单号为业务唯一标识。"),
         ("美国港后供应商计划与执行管理", "美国港后供应商计划与执行管理", "维护或导入年度区域分配计划及产能，选择月份区间比较计划占比、实际占比和差额；各区域计划占比合计应为100%。"),
         ("港后供应商绩效管理", "港后供应商绩效管理", "选择统计周期及供应商，查看提柜及时率、送仓准时率、送仓时效、提空及时率和还柜及时率；核对有效样本与无责剔除口径。"),
@@ -519,10 +516,6 @@ if page == CAPACITY_PAGE:
         reload(monthly_capacity)
     monthly_capacity.show_warehouse_capacity(DB, user, us_containers)
     st.stop()
-
-if module == "货柜详细信息查询" and (is_admin(user) or auth.canonical_role(user["role"]) == "港后运营人员"):
-    from houston_evp import show as show_houston
-    show_houston(is_admin(user))
 
 if not is_neon():
     has_containers = False
