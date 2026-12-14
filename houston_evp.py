@@ -1,4 +1,4 @@
-"""Read-only Port Houston EVP lookup. Never persist tokens or credentials."""
+"""Read-only Port Houston EVP lookup. Persist only encrypted credentials; tokens are request-scoped."""
 import json
 import re
 from datetime import datetime, timezone
@@ -38,14 +38,109 @@ def fetch(request, stage):
     raise LookupFailure(stage + "未收到有效响应，请检查网络或稍后重试。")
 
 
-def lookup(number, client, secret):
-    number = re.sub(r"[ -]", "", number.strip().upper())
-    if not re.fullmatch(r"[A-Z]{4}[0-9]{7}", number):
-        raise LookupFailure("请输入完整柜号（4 位英文字母和 7 位数字）。")
+def _box():
+    import base64
+    import os
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    from db_backend import database_url
+    from psycopg.conninfo import conninfo_to_dict
+
+    # Key material stays outside Neon. Re-enroll after rotating the backing secret.
+    source = os.environ.get("HOUSTON_VAULT_SECRET") or conninfo_to_dict(database_url()).get("password")
+    if not source:
+        raise LookupFailure("缺少加密配置，请管理员设置 HOUSTON_VAULT_SECRET。")
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+               info=b"vevorgtms/houston-evp/v1").derive(source.encode())
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _load():
+    from db_backend import connect
+    with connect(None) as db:
+        if not db.execute("SELECT to_regclass('public.gtms_houston_credentials')").fetchone()[0]:
+            return None
+        row = db.execute("SELECT encrypted FROM public.gtms_houston_credentials WHERE id=1").fetchone()
+    if not row:
+        return None
+    return json.loads(_box().decrypt(row[0].encode()))
+
+
+def _save(client, secret, replace):
+    from db_backend import connect
+    sealed = _box().encrypt(json.dumps([client, secret]).encode()).decode()
+    conflict = ("DO UPDATE SET encrypted=excluded.encrypted, updated_at=CURRENT_TIMESTAMP"
+                if replace else "DO NOTHING")
+    with connect(None) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS public.gtms_houston_credentials (
+            id smallint PRIMARY KEY CHECK (id = 1), encrypted text NOT NULL,
+            updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("INSERT INTO public.gtms_houston_credentials(id,encrypted) VALUES (1,?) "
+                   "ON CONFLICT (id) " + conflict, (sealed,))
+
+
+def _configure(st, admin):
+    from cryptography.fernet import InvalidToken
+    locked = False
+    try:
+        saved = _load()
+    except InvalidToken:
+        saved = None
+        locked = True
+        st.warning("已保存的凭据无法解密。请管理员重新验证并保存。")
+    except Exception:
+        st.error("暂时无法读取休斯顿港凭据，请检查数据库配置。")
+        return None
+    if admin:
+        with st.expander("管理员 · 休斯顿港账号设置", expanded=not saved):
+            st.caption("验证通过后加密保存，授权运营人员可直接查柜。更换加密来源后需重新保存。")
+            with st.form("houston_credentials", clear_on_submit=True):
+                client = st.text_input("Client ID", value=saved[0] if saved else "pha-vevor")
+                secret = st.text_input("Client Secret", type="password", autocomplete="off")
+                save = st.form_submit_button("验证并加密保存")
+            if save:
+                client, secret = client.strip(), secret.strip()
+                if not client or not secret:
+                    st.warning("请填写完整账号和密钥。")
+                else:
+                    try:
+                        _authenticate(client, secret)
+                        _save(client, secret, replace=True)
+                        saved = [client, secret]
+                        st.success("认证通过，账号已加密保存。")
+                    except LookupFailure as exc:
+                        st.warning(str(exc))
+                    except Exception:
+                        st.error("未完成验证和保存，请检查数据库权限及加密配置。")
+    if saved:
+        return saved
+    if not locked:
+        try:
+            client = st.secrets.get("HOUSTON_CLIENT_ID", "pha-vevor")
+            secret = st.secrets.get("HOUSTON_CLIENT_SECRET", "")
+            if client and secret:
+                return [client.strip(), secret.strip()]
+        except (FileNotFoundError, ValueError):
+            pass
+    if not admin:
+        st.info("请管理员先配置休斯顿港账号。")
+    return None
+
+
+def _authenticate(client, secret):
     body = urlencode(dict(client_id=client, client_secret=secret, grant_type="client_credentials"))
     token = fetch(Request(TOKEN, data=body.encode()), "港口认证").get("access_token")
     if not isinstance(token, str) or not token or re.search(r"\s", token):
         raise LookupFailure("认证响应缺少有效令牌。")
+    return token
+
+
+def lookup(number, client, secret):
+    number = re.sub(r"[ -]", "", number.strip().upper())
+    if not re.fullmatch(r"[A-Z]{4}[0-9]{7}", number):
+        raise LookupFailure("请输入完整柜号（4 位英文字母和 7 位数字）。")
+    token = _authenticate(client, secret)
     query = urlencode(dict(operator="POHA", predicate="unitId=" + number, fields=FIELDS))
     result = fetch(Request(UNITS + "?" + query, headers={"Authorization": "Bearer " + token}), "柜号查询")
     rows = result.get("content")
@@ -120,20 +215,11 @@ def show(admin):
     with st.container(border=True):
         st.subheader("休斯顿港 · 实时查柜")
         st.caption("Port Houston EVP ｜ 仅查本公司业务柜号。按柜号直查港口，不受台账筛选影响。")
-        try:
-            client = st.secrets.get("HOUSTON_CLIENT_ID", "")
-            secret = st.secrets.get("HOUSTON_CLIENT_SECRET", "")
-        except (FileNotFoundError, ValueError):
-            client = secret = ""
-        manual = not (client and secret)
-        if manual and not admin:
-            st.info("请管理员配置休斯顿港 API 凭据。")
+        credentials = _configure(st, admin)
+        if not credentials:
             return
-        with st.form("houston_lookup", clear_on_submit=manual):
-            if manual:
-                st.caption("管理员临时联调，提交后清空输入。长期使用请在 Secrets 设置 HOUSTON_CLIENT_ID 和 HOUSTON_CLIENT_SECRET。")
-                client = st.text_input("Client ID", type="password", autocomplete="off")
-                secret = st.text_input("Client Secret", type="password", autocomplete="off")
+        client, secret = credentials
+        with st.form("houston_lookup"):
             number = st.text_input("休斯顿港柜号", max_chars=20, placeholder="4 位字母 + 7 位数字")
             submit = st.form_submit_button("实时查询港口状态", type="primary")
         if not submit:
