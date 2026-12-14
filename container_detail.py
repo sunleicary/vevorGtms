@@ -1,15 +1,23 @@
 """Single-container detail view for the port operations dashboard."""
-from datetime import date, timedelta
+from datetime import date, datetime
+from calendar import monthrange
+from zoneinfo import ZoneInfo
 from html import escape
 import pandas as pd
 import streamlit as st
 
-DETAIL_SCHEMA_VERSION = 5
+DETAIL_SCHEMA_VERSION = 6
+
+
+def current_month():
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    return today.replace(day=1), today.replace(day=monthrange(today.year, today.month)[1])
+
 
 def show_container_detail(data, default_rows=None, period_label="全部日期", context="global", unified=False):
     if default_rows is None:
         default_rows = data
-    prefix = ("detail_v4_" if unified else "detail_v3_") + context
+    prefix = ("detail_v5_" if unified else "detail_v3_") + context
     def key(name):
         return prefix + "_" + name
     st.markdown('<div style="font-size:20px;font-weight:700;line-height:1.4">港后货柜详情</div>',unsafe_allow_html=True)
@@ -25,22 +33,21 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
         return sorted(v for v in data[col].fillna("").astype(str).str.strip().unique() if v and v.casefold() not in ("nan","none","null"))
     def reset():
         if unified:
-            for name, value in (("dates", []), ("regions", []), ("all_dates", False)):
+            for name, value in (("dates", current_month()), ("regions", []), ("all_dates", False)):
                 st.session_state[key(name)] = value
         for name, value in (("field","全部关键字段"),("term",""),("country",[]),("warehouse",[]),("vendor",[])):
             st.session_state[key(name)] = value
         st.session_state[key("criteria")] = None
         st.session_state[key("position")] = 0
     if unified:
-        today = date.today()
-        window = (today - timedelta(days=14), today + timedelta(days=14))
-        st.caption("默认浏览今天前后各 14 天。填写查询条件后，ETA 留空可查全部历史，选定日期则限定范围。")
+        window = current_month()
+        st.caption("ETA 默认按美东时间显示当前月。勾选“不限制日期”可跨全部历史记录查询。")
         with st.expander("筛选条件 · 货柜查询", expanded=False):
             with st.form(key("form"), border=False):
                 a,b,c = st.columns([1,2,1.5])
                 field = a.selectbox("查询字段", list(fields), key=key("field"))
                 term = b.text_input("查询关键字", placeholder="箱号 / 排柜单号 / 提单号 / 船名 / 航次", key=key("term"))
-                dates = c.date_input("ETA 范围（含起止日）", value=[], key=key("dates"))
+                dates = c.date_input("ETA 范围（含起止日）", value=window, key=key("dates"))
                 a,b,c,d = st.columns(4)
                 countries = a.multiselect("目的仓国家", values("目的仓国家"), key=key("country"), placeholder="全部")
                 regions = b.multiselect("运营区域", values("区域"), key=key("regions"), placeholder="全球所有区域")
@@ -49,7 +56,7 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
                 a,b,c = st.columns([1,1,3])
                 submitted = a.form_submit_button("查询", type="primary", use_container_width=True)
                 b.form_submit_button("重置", on_click=reset, use_container_width=True)
-                all_dates = c.checkbox("不限制日期（无其他条件时浏览全部历史）", key=key("all_dates"))
+                all_dates = c.checkbox("不限制日期（忽略 ETA 范围）", key=key("all_dates"))
         if submitted:
             st.session_state[key("criteria")] = (field, term.strip(), countries, warehouses, vendors,
                                                    regions, tuple(dates or ()), all_dates)
@@ -58,9 +65,10 @@ def show_container_detail(data, default_rows=None, period_label="全部日期", 
         active = bool(criteria and any(criteria[1:]))
         field,term,countries,warehouses,vendors,regions,dates,all_dates = criteria or (
             "全部关键字段","",[],[],[],[],(),False)
-        if dates and all_dates:
-            st.warning("已选择 ETA 日期，请取消“不限制日期”或清空日期后查询。")
-            return
+        if all_dates:
+            dates = ()
+        elif not dates:
+            dates = window
         if len(dates) == 1:
             st.warning("请补选 ETA 结束日期后查询。")
             return
