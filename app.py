@@ -494,6 +494,10 @@ if page == CAPACITY_PAGE:
     monthly_capacity.show_warehouse_capacity(DB, user, us_containers)
     st.stop()
 
+if module == "货柜详细信息查询" and (is_admin(user) or auth.canonical_role(user["role"]) == "港后运营人员"):
+    from houston_evp import show as show_houston
+    show_houston(is_admin(user))
+
 if not is_neon():
     has_containers = False
     if os.path.exists(DB):
