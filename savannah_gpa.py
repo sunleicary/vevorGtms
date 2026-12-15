@@ -368,7 +368,7 @@ def show(admin):
     try:
         creds = load_credentials(st)
         if not creds:
-            st.info("请管理员在系统管理 → 数据库连接状态管理 → 港口 API 账号管理配置 GPA 账号。可查询已有缓存。")
+            st.info("请管理员在系统管理 → 港口API账号管理配置 GPA 账号。可查询已有缓存。")
         mode = st.radio("查询方式", ["按柜号查询", "前三个工作日海柜历史动态"], index=int(st.query_params.get("port") == "sav-week"), horizontal=True, key="sav_lookup_mode")
         if mode == "前三个工作日海柜历史动态":
             show_weekly(st, creds)
@@ -521,7 +521,7 @@ def show_schedule(admin):
         try:
             creds = load_credentials(st)
             if not creds:
-                raise LookupFailure("请管理员在系统管理 → 数据库连接状态管理 → 港口 API 账号管理配置 GPA 账号。")
+                raise LookupFailure("请管理员在系统管理 → 港口API账号管理配置 GPA 账号。")
             with st.spinner("正在获取 GPA 船期…"):
                 rows = vessel_schedule(creds, trace)
             if rows:
