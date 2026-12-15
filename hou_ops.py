@@ -15,6 +15,7 @@ def now():return datetime.now(CT)
 def stamp(v):
     if v is None or str(v).strip() in ('','未返回','未知'):return None
     try:
+        if isinstance(v,str):v=re.sub(r' (CST|CDT)$','',v)
         t=pd.to_datetime(int(v),unit='ms',utc=True) if str(v).isdigit() and len(str(v))>=12 else pd.Timestamp(v)
         if pd.isna(t):return None
         return t.tz_convert(CT).tz_localize(None) if t.tzinfo else t
@@ -154,6 +155,7 @@ def run(selected=None,force=False):
         deadline=stamp(api.field(old,'ufvFlex.flexDate02') or old.get('lastFreeDay'))
         interval=15 if deadline and (deadline.date()-now().date()).days<=1 else 30
         if r['进口实际提箱时间']:interval=60
+        if not r['ATA日期'] and eta and eta.date()>now().date():interval=240
         signal=prev.get((ref,'订阅'))
         current=prev.get((ref,'库存'))
         if os.getenv('GITHUB_EVENT_NAME')!='push' and not due(ref,'库存',interval) and not (signal and current and signal['checked']>current['checked']):continue
@@ -161,10 +163,9 @@ def run(selected=None,force=False):
         v=match(rows,r)
         f=facility(v) or facility(old)
         if due(ref,'预约',60) and not r['进口实际提箱时间']:get(ref,'预约',n)
-        if os.getenv('GITHUB_EVENT_NAME')=='push':
-            print('CHECK',len(rows),bool(v),bool(f),[(z.get('category')=='IMPRT',bool(api.field(z,'timestamps.timeIn')),bool(facility(z)),bool(api.field(z,'ufvFlex.flexDate02')),bool(z.get('lastFreeDay'))) for z in rows[:3]])
         if not f and len(rows)==1:f=facility(rows[0])
-        if rows or f in ('BPT','BCT','TBT'):
+        if f not in ('BPT','BCT','TBT'):f=''
+        if rows or r['ATA日期'] or f in ('BPT','BCT','TBT'):
             get(ref,'闸口',n,f)
             if due(ref,'事件',1440) or old!=v:get(ref,'事件',n,f)
     return count
@@ -190,7 +191,7 @@ def detail(ref,r,idx):
     di=single('DI')
     rm=single('RM')
     if not (rm and (out or di) and rm>=(out or di)):rm=None
-    openbox=not (out or di or r['进口实际提箱时间'])
+    openbox=not (out or di or r['进口实际提箱时间'] or v.get('transitState')=='S70_DEPARTED')
     risk='已提' if not openbox else '待核实' if stale or days is None else '已超期' if days<0 else '今天到期' if days==0 else '明天到期' if days==1 else '关注' if days==2 else '正常'
     def diff(a,b):
         t=stamp(b)
@@ -209,7 +210,7 @@ def timeline(ref,r,logs):
         v=match(data(x),r)
         if not v:continue
         s=api.summary(v)
-        current=(s['提柜判断'],s['Hold 原文'],s['港口 LFD'],s['航司 LFD'],s['已付至'],s['出场'])
+        current=(s['提柜判断'],s['Hold 原文'],s['港口 LFD'] if s['港口 LFD']!='未返回' else api.local(v.get('lastFreeDay'),True),s['航司 LFD'],s['已付至'],s['出场'])
         if current!=previous:
             events.append({'首次观测时间':str(x['observed'].astimezone(CT))[:19],'状态':current[0],'Hold':current[1],'LFD':current[2] if current[2]!='未返回' else api.local(v.get('lastFreeDay'),True),'航司覆盖值':current[3],'已付至':current[4],'出场':current[5]})
         previous=current
@@ -255,6 +256,13 @@ def show(admin,view):
                         if '429' in str(e):break
                 table(checks)
             except api.LookupFailure as e:st.warning(str(e))
+        with st.expander('WebSocket 事件订阅配置'):
+            st.caption('生成指定柜号与车队的订阅草案。需港口授权并使用独立常驻服务，当前页面不提交订阅。')
+            scac=st.text_input('授权车队 SCAC').strip().upper()
+            if src and re.fullmatch('[A-Z]{2,4}',scac):
+                from hou_stream import template
+                number=st.selectbox('订阅柜号',sorted({r['箱号'] for r in src.values()}))
+                st.download_button('下载订阅草案',json.dumps(template(number,scac),indent=2),'hou-subscription.json')
         k=st.selectbox('只读接口',list(paths))
         f=st.selectbox('码头',['BCT','BPT','TBT'])
         val=st.text_input('柜号、船舶访问编号或订舱号（船期可空）').strip().upper()
@@ -303,6 +311,7 @@ def show(admin,view):
         r=src[ref];d=detail(ref,r,idx)
         table([d])
         events=timeline(ref,r,logs)
+        if len(events)>1 and events[-1]['LFD']!=events[-2]['LFD']:st.warning('港口 LFD 发生变化，核对最新免期。')
         table(events)
         ready=next((e for e in events if e['状态']=='可提（港口状态）'),None)
         if ready:st.info('首次观测可提 '+ready['首次观测时间'])
@@ -346,6 +355,9 @@ def show(admin,view):
             if t and 0<=(t.date()-now().date()).days<14:
                 plan.append(dict(日期=str(t.date()),供应商=r['港后拖车行'],船名=r['实际船名'],航次=r['实际航次'],仓库=r['目的仓'],码头=facility(v),台账ETA=r['ETA日期'],港口ETA=api.local(v.get('eta')),访问编号=v.get('visitId')))
         if plan:
+            for row in plan:
+                planned=stamp(row['台账ETA']);updated=stamp(row['港口ETA'])
+                row['ETA变化小时']=round((updated-planned).total_seconds()/3600,1) if updated and planned else None
             p=pd.DataFrame(plan);g=p.groupby(['日期','供应商']).size().reset_index(name='到港柜量')
             g['当日集中到港压力']=(g.到港柜量-cap).clip(lower=0)
             st.caption('以到港日模拟集中提柜压力，未匹配船期时沿用台账 ETA。')
