@@ -60,6 +60,9 @@ class Client:
     def query(self,k,value='',facility=''):
         if k in self.disabled:raise api.LookupFailure('本轮暂停该接口')
         params={'operator':'POHA'}
+        if k=='船期':
+            a,b=[(now().date()+timedelta(days=n)).isoformat()+'T00:00:00.000Z' for n in (-7,30)]
+            params['predicate']=f'eta>={a} and eta<{b}'
         if facility:params['facility']=facility
         if k in keys:
             if not re.fullmatch('[A-Z0-9_-]{1,40}',value):raise ValueError('编号格式错误')
@@ -129,13 +132,13 @@ def run(selected=None,force=False):
             save(ref,k,str(e),[])
             if re.search('401|429',str(e)):raise
             return []
-    if not selected and due('HOU','船期',240):get('HOU','船期')
+    if not selected and (not data(prev.get(('HOU','船期'))) or due('HOU','船期',240)):get('HOU','船期')
     def order(ref):
         x=prev.get((ref,'库存'))
         return x['checked'].timestamp() if x else 0
     start=time.monotonic()
     count=0
-    for ref in sorted(selected or src,key=order):
+    for ref in sorted(selected or src,key=lambda k:(bool(src[k]['进口实际提箱时间']),order(k))):
         if time.monotonic()-start>550 or (os.getenv("GITHUB_EVENT_NAME")=="push" and count>=2):break
         r=src[ref];n=r['箱号']
         if r['实际还柜日期'] and not force:continue
@@ -145,12 +148,17 @@ def run(selected=None,force=False):
         deadline=stamp(api.field(old,'ufvFlex.flexDate02') or old.get('lastFreeDay'))
         interval=15 if deadline and (deadline.date()-now().date()).days<=1 else 30
         if r['进口实际提箱时间']:interval=60
-        if not due(ref,'库存',interval):continue
+        signal=prev.get((ref,'订阅'))
+        current=prev.get((ref,'库存'))
+        if os.getenv('GITHUB_EVENT_NAME')!='push' and not due(ref,'库存',interval) and not (signal and current and signal['checked']>current['checked']):continue
         rows=get(ref,'库存',n);count+=1
         v=match(rows,r)
         f=facility(v) or facility(old)
         if due(ref,'预约',60) and not r['进口实际提箱时间']:get(ref,'预约',n)
-        if f in ('BPT','BCT','TBT'):
+        if os.getenv('GITHUB_EVENT_NAME')=='push':
+            print('CHECK',len(rows),bool(v),bool(f),[(z.get('category')=='IMPRT',bool(api.field(z,'timestamps.timeIn')),bool(facility(z)),bool(api.field(z,'ufvFlex.flexDate02')),bool(z.get('lastFreeDay'))) for z in rows[:3]])
+        if not f and len(rows)==1:f=facility(rows[0])
+        if rows or f in ('BPT','BCT','TBT'):
             get(ref,'闸口',n,f)
             if due(ref,'事件',1440) or old!=v:get(ref,'事件',n,f)
     return count
@@ -200,12 +208,11 @@ def timeline(ref,r,logs):
             events.append({'首次观测时间':str(x['observed'].astimezone(CT))[:19],'状态':current[0],'Hold':current[1],'LFD':current[2] if current[2]!='未返回' else api.local(v.get('lastFreeDay'),True),'航司覆盖值':current[3],'已付至':current[4],'出场':current[5]})
         previous=current
     return events
-def show(admin):
+def show(admin,view):
     import streamlit as st
     st.subheader('休斯顿港后运营')
     st.caption('休斯顿当地时间 · 台账范围为到港前14天至到港后90天，已还柜保留30天。状态观测时间不代表实际放行时间。')
     src=ledger();logs=load();idx=last(logs)
-    view=st.selectbox('业务视图',['释放与LFD','历史与费用取证','提还柜核验','预约监控','船期与产能','码头效率','同步与接口验证'])
     if admin:
         with st.expander('批量刷新台账海柜'):
             raw=st.text_area('柜号以空格、逗号或换行分隔，最多30单')
@@ -223,6 +230,25 @@ def show(admin):
     if view=='同步与接口验证':
         table([{'时间':x['checked'],'编号':x['ref'],'接口':x['kind'],'结果':x['status']} for x in logs[:150]])
         if not admin:return
+        if st.button('验证库存、船期、历史、预约及闸口读取'):
+            try:
+                client=Client()
+                sample=next((k for k in src if match(data(idx.get((k,'库存'))),src[k])),next(iter(src),None))
+                if not sample:st.warning('未找到台账样本');return
+                v=match(data(idx.get((sample,'库存'))),src[sample])
+                checks=[]
+                for key in ['库存','船期','历史事件','预约','闸口']:
+                    key='事件' if key=='历史事件' else key
+                    try:
+                        a=time.monotonic()
+                        res=client.query(key,src[sample]['箱号'],facility(v) if key in ['闸口','事件'] else '')
+                        if key=='库存':v=match(res,src[sample])
+                        checks.append({'接口':key,'结果':'成功' if res else '无匹配','行数':len(res),'耗时秒':round(time.monotonic()-a,2),'非空字段':','.join(k for k,val in (res or [{}])[0].items() if val is not None)})
+                    except api.LookupFailure as e:
+                        checks.append({'接口':key,'结果':str(e)})
+                        if '429' in str(e):break
+                table(checks)
+            except api.LookupFailure as e:st.warning(str(e))
         k=st.selectbox('只读接口',list(paths))
         f=st.selectbox('码头',['BCT','BPT','TBT'])
         val=st.text_input('柜号、船舶访问编号或订舱号（船期可空）').strip().upper()
@@ -241,10 +267,24 @@ def show(admin):
     supplier=st.multiselect('拖车供应商',sorted(set(str(r['港后拖车行']) for r in src.values())))
     if supplier:src={k:r for k,r in src.items() if str(r['港后拖车行']) in supplier}
     df=pd.DataFrame([detail(k,r,idx) for k,r in src.items()])
-    if view=='释放与LFD':
+    if view=='海柜释放监控':
         for c,title,m in zip(st.columns(4),['可提未提','存在限制','两天内到期或超期','待核实'],[(df.状态=='可提（港口状态）')&(df.风险!='已提'),df.状态.str.contains('不可提'),df.风险.isin(['已超期','今天到期','明天到期','关注']),df.状态=='待核实']):
             c.metric(title,int(m.sum()))
         st.caption('航司覆盖值为空时仍需向船司核实。未见限制不能证明独立放行。最近检查超过两小时的状态待核实。')
+        changes={}
+        for entry in logs:
+            if entry['kind']=='库存' and entry['ref'] in src:changes.setdefault(entry['ref'],[]).append(entry)
+        def action(ref):
+            hist=timeline(ref,src[ref],changes.get(ref,[]))
+            if not hist:return '核实港口记录'
+            e=hist[-1]
+            if e['状态']=='可提（港口状态）':
+                hours=(now().replace(tzinfo=None)-stamp(e['首次观测时间'])).total_seconds()/3600
+                if hours>=24:return '首次观测可提已超24小时，核实提柜'
+                return '新增可提，跟进预约' if len(hist)>1 else '已可提，跟进预约'
+            return '核实限制' if '不可提' in e['状态'] else '核对进度'
+        df['运营待办']=[('已提，核实还空' if d['风险']=='已提' else '刷新或核实' if d['状态']=='待核实' else action(d['监控编号'])) for d in df.to_dict('records')]
+        df.insert(2,'建议',df.pop('运营待办'))
         filt=st.multiselect('风险筛选',df.风险.unique())
         if filt:df=df[df.风险.isin(filt)]
         table(df.sort_values('码头LFD'))
@@ -259,6 +299,10 @@ def show(admin):
         table(events)
         ready=next((e for e in events if e['状态']=='可提（港口状态）'),None)
         if ready:st.info('首次观测可提 '+ready['首次观测时间'])
+        start=stamp(r['ATA日期']);unload=stamp(d['卸船']);available=stamp(ready['首次观测时间']) if ready else None
+        left=stamp(d['出场']);sent=stamp(r['实际送仓时间']);empty=stamp(d['空柜RM处理'])
+        spans=[('到港至卸柜',start,unload),('卸柜至首次观测可提',unload,available),('首次观测可提至出场',available,left),('出场至送仓',left,sent),('送仓至还空处理',sent,empty),('到港至还空处理',start,empty)]
+        table([{'环节':name,'小时':round((b-a).total_seconds()/3600,1) if a and b and b>=a else None} for name,a,b in spans])
         if d['风险'] in ('已超期','今天到期','明天到期'):st.error('核实最后免费日、限制解除及车队预约记录')
         if stamp(d['出场']) and stamp(d['码头LFD']) and stamp(d['出场']).date()>stamp(d['码头LFD']).date():st.warning('出场晚于当前码头 LFD，请核查历史变更、免期和账单')
         evidence={'台账':r,'核验':d,'状态变化':events}
@@ -280,7 +324,7 @@ def show(admin):
             matches=[v for v in ships if norm(v.get('vesName')) and norm(v.get('ibVyg')) and norm(v['vesName'])==norm(r['实际船名']) and norm(v['ibVyg'])==norm(r['实际航次'])]
             v=matches[0] if len(matches)==1 else {}
             t=stamp(v.get('eta')) or stamp(r['ETA日期'])
-            if t and 0<=(t.date()-now().date()).days<=14:
+            if t and 0<=(t.date()-now().date()).days<14:
                 plan.append(dict(日期=str(t.date()),供应商=r['港后拖车行'],船名=r['实际船名'],航次=r['实际航次'],仓库=r['目的仓'],码头=facility(v),台账ETA=r['ETA日期'],港口ETA=api.local(v.get('eta')),访问编号=v.get('visitId')))
         if plan:
             p=pd.DataFrame(plan);g=p.groupby(['日期','供应商']).size().reset_index(name='到港柜量')
@@ -288,6 +332,12 @@ def show(admin):
             st.caption('以到港日模拟集中提柜压力，未匹配船期时沿用台账 ETA。')
             table(g)
         table(plan)
+        if plan:
+            forecast=pd.DataFrame(plan)
+            for days in [7,14]:
+                end=str(now().date()+timedelta(days=days-1))
+                st.markdown(f'**未来 {days} 天 · 按仓库和拖车商**')
+                table(forecast[forecast.日期<=end].groupby(['仓库','供应商']).size().reset_index(name='预计柜量'))
     else:
         st.caption('仅统计当前台账中可见的已完成交易。handled 与 created 的差值不能代表闸外等待时间。')
         g=[]
