@@ -126,7 +126,7 @@ def _configure(st, admin, settings=False):
         except (FileNotFoundError, ValueError):
             pass
     if not settings:
-        st.info("请管理员在系统管理 → 数据库连接状态管理 → 港口 API 账号管理中配置休斯顿港账号。")
+        st.info("请管理员在系统管理 → 港口API账号管理中配置休斯顿港账号。")
     return None
 
 
