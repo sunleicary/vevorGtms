@@ -295,14 +295,14 @@ if module == hou_visits:
     houston_evp.show_visits(is_admin(user))
     st.stop()
 if module == "海柜释放及可提状态监控中心":
+    st.title(module)
     port_choice = st.radio("监控港口", ["休斯顿港 · HOU", "萨凡纳港 · SAV"], horizontal=True, key="yard_port")
     if port_choice == "萨凡纳港 · SAV":
         from savannah_release_monitor import show as show_sav_yard
-        st.title(module)
         show_sav_yard(is_admin(user))
     else:
         from hou_yard import show
-        show()
+        show(show_title=False)
     st.stop()
 if module == hou_page:
     from houston_evp import show
