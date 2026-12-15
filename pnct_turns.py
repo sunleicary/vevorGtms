@@ -102,7 +102,12 @@ def schema(db):
     db.execute("""CREATE TABLE IF NOT EXISTS gtms_pnct_fetch(
       local_day TEXT PRIMARY KEY, stamp TEXT, result TEXT)""")
 
-def collect(connect,email=None,password=None):
+    db.execute("""CREATE TABLE IF NOT EXISTS gtms_pnct_turn_runs(
+      run_key TEXT PRIMARY KEY, stamp TEXT NOT NULL, result TEXT NOT NULL, samples INTEGER NOT NULL)""")
+
+def collect(connect,email=None,password=None,run_key=None):
+    from uuid import uuid4
+    run_key=run_key or str(uuid4())
     now=datetime.now(ET)
     stamp=now.strftime('%Y-%m-%d %H:%M %Z')
     counts={}
@@ -119,6 +124,8 @@ def collect(connect,email=None,password=None):
         result='采集失败 '+type(ex).__name__
     with connect(None) as db:
         schema(db)
+        db.execute("INSERT INTO gtms_pnct_turn_runs VALUES(?,?,?,?)",
+                   (run_key,stamp,result,sum(counts.values())))
         for (day,t,m,raw),n in counts.items():
             for i in range(n):
                 db.execute("""INSERT INTO gtms_pnct_turns VALUES(?,?,?,?,?,?)
@@ -130,6 +137,7 @@ def collect(connect,email=None,password=None):
 def panel(st,connect,admin):
     import pandas as pd
     st.markdown('#### PNCT 卡车周转时间 · [PierTrucker](https://piertrucker.com/Place/NJPNCT)')
+    st.caption('每两小时自动同步一次（美东时间偶数整点），重复样本不重复计入。')
     if admin and st.button('立即同步 PNCT 周转记录'):
         def secret(k):
             try:
@@ -169,3 +177,19 @@ def panel(st,connect,admin):
         st.caption('所选范围内不足两个样本日，暂不绘制趋势。')
     with st.expander('出闸明细'):
         st.dataframe(part,hide_index=True,use_container_width=True)
+
+if __name__=='__main__':
+    from uuid import uuid4
+    from db_backend import connect,_pool,database_url
+    key=str(uuid4())
+    try:
+        status=collect(connect,run_key=key)
+        with connect(None) as db:
+            entry=db.execute("SELECT result,samples FROM gtms_pnct_turn_runs WHERE run_key=?",(key,)).fetchone()
+            if not entry or entry[0]!=status:
+                raise RuntimeError("PNCT sync log verification failed")
+            print("PNCT run verified",entry[1],status)
+            if not entry[1]:
+                print("::warning::PNCT 无新增可用采集结果，请检查同步状态")
+    finally:
+        _pool(database_url()).close()
