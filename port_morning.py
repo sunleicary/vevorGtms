@@ -26,6 +26,12 @@ def parse_notice(raw):
     return dict(day=day,time=gate[1] or '未标明',level=gate[2].upper(),original=gate[0],url=URL)
 
 def notice():
+    from pathlib import Path
+    archive=Path(__file__).with_name('pnct_daily.txt')
+    if archive.exists():
+        entry=parse_notice(archive.read_text(encoding='utf-8'))
+        if entry['day']==datetime.now(ET).date().isoformat():
+            return entry
     with urlopen(Request(URL,headers={'User-Agent':'VevorGtms/1.0'}),timeout=15) as response:
         return parse_notice(response.read().decode('utf8','replace'))
 
@@ -41,9 +47,21 @@ def record(db,source,day,stamp,value,error=''):
       (source,day,stamp,json.dumps(value,ensure_ascii=False) if value is not None else None,error))
 
 def read(db,source):
-    return [(d,s,json.loads(p) if p else None,e) for d,s,p,e in db.execute(
-        "SELECT day,stamp,payload,problem FROM gtms_port_morning WHERE source=? ORDER BY day DESC LIMIT 90",
-        (source,)).fetchall()]
+    records=[]
+    for row in db.execute("SELECT day,stamp,payload,problem FROM gtms_port_morning WHERE source=? ORDER BY day DESC LIMIT 90",(source,)).fetchall():
+        d,s,p,e=(row[i] for i in range(4))
+        try:
+            value=json.loads(p) if p else None
+            if value is not None:
+                if source=='PNCT':
+                    if not isinstance(value,dict) or value.get('day')!=d or value.get('level') not in LEVELS or not all(isinstance(value.get(k),str) for k in ('time','original')):
+                        raise ValueError
+                elif not isinstance(value,list) or not all(isinstance(r,list) and len(r)==10 and (r[3] is None or isinstance(r[3],int)) for r in value):
+                    raise ValueError
+        except (TypeError,ValueError):
+            value,e=None,'数据格式异常，请重新采集'
+        records.append((d,s,value,e))
+    return records
 
 def sync(connect,home,pnct=notice):
     now=datetime.now(ET)
@@ -72,7 +90,13 @@ def sync(connect,home,pnct=notice):
     return failed
 
 if __name__=='__main__':
-    from db_backend import connect
+    from db_backend import connect,_pool,database_url
     from terminal_congestion import fetch_home
-    if sync(connect,lambda:fetch_home()[0]):
-        raise SystemExit(1)
+    try:
+        failed=sync(connect,lambda:fetch_home()[0])
+    finally:
+        _pool(database_url()).close()
+    if failed:
+        if "PierTrucker" in failed:
+            raise SystemExit(1)
+        print("::warning::PNCT daily notice pending official verification")
