@@ -34,6 +34,8 @@ def sync():
     after,records=api.cached(ids)
     due=pending(ids,records,datetime.now(timezone.utc))
     print(f"监控 {len(ids)}，待更新 {len(due)}")
+    from collections import Counter
+    print("缓存结果",dict(Counter(api.describe(row) if row else "未匹配" for row,_ in records.values())))
     if not due or after:
         if after:
             print("共享额度下次开放",after)
@@ -137,4 +139,9 @@ def show(admin):
 
 
 if __name__=='__main__':
-    sync()
+    from db_backend import _pool, database_url
+    try:
+        sync()
+    finally:
+        if _pool.cache_info().currsize:
+            _pool(database_url()).close()
