@@ -171,6 +171,8 @@ with st.sidebar:
     requested_port = {"hou-yard":"海柜释放及可提状态监控中心", "congestion": "美国码头拥堵监控", "hou-visits": hou_visits, "sav-week": gpa_page, "sav-schedule": schedule_page, "sav": gpa_page, "hou": hou_page}.get(st.query_params.get("port"))
     if requested_port and requested_port in allowed_modules:
         st.session_state["gtms_active_module"] = requested_port
+    elif requested_port == "海柜释放及可提状态监控中心":
+        st.warning("当前角色未获「海柜释放及可提状态监控中心」权限，请管理员在角色管理 → 全球港后数据中心中核对授权。")
     elif requested_port in (schedule_page, hou_visits):
         st.warning(f"当前角色未获{auth.PORT_LABELS.get(requested_port, requested_port)}权限，请管理员在角色管理中核对授权。")
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
@@ -200,7 +202,7 @@ with st.sidebar:
     for domain in visible_domains:
         with st.expander(
             domain,
-            expanded=module in navigation[domain],
+            expanded=module in navigation[domain] or (domain == "全球港后数据中心" and "海柜释放及可提状态监控中心" in allowed_modules),
         ):
             for item in navigation[domain]:
                 if item not in allowed_modules:
