@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['pnct_daily.txt']
+    paths: ['pnct_daily.txt', '.github/workflows/port-morning.yml']
 permissions:
   contents: read
 concurrency: port-morning
@@ -22,3 +22,5 @@ jobs:
       - run: python3 port_morning.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PIERTRUCKER_USERNAME: ${{ secrets.PIERTRUCKER_USERNAME }}
+          PIERTRUCKER_PASSWORD: ${{ secrets.PIERTRUCKER_PASSWORD }}
