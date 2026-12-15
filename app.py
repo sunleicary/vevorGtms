@@ -443,6 +443,10 @@ if page == "港前港后拖车供应商管理":
 
 if page == "数据库连接状态":
     show_database_status(user, DB)
+    if is_admin(user):
+        import houston_evp
+        st.subheader("港口 API 账号管理")
+        houston_evp._configure(st, True)
     st.stop()
 
 if page == "数据库备份中心":
