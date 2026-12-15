@@ -447,6 +447,8 @@ if page == "数据库连接状态":
         import houston_evp
         st.subheader("港口 API 账号管理")
         houston_evp._configure(st, True, settings=True)
+        import savannah_gpa
+        savannah_gpa.show_account_settings(True)
     st.stop()
 
 if page == "数据库备份中心":
