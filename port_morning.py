@@ -1,0 +1,78 @@
+"""Daily Eastern-time snapshots. Never use regional figures as PNCT measurements."""
+import json
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
+from lxml import html
+
+ET=ZoneInfo("America/New_York")
+URL="https://www.pnct.net/DailyUpdate"
+LEVELS={"LIGHT":"轻度","NORMAL":"正常","MODERATE":"中等繁忙","HEAVY":"繁忙","VERY HEAVY":"非常繁忙","CLOSED":"关闭","CONGESTED":"拥堵","BUSY":"繁忙","CLEAR":"畅通"}
+
+def parse_notice(raw):
+    root=html.fromstring(raw)
+    for node in root.xpath('//script|//style'):
+        node.drop_tree()
+    text=' '.join(' '.join(root.itertext()).split())
+    gate=re.search(r'Gate Conditions?\s*[:：-]?\s*(?:@|at)?\s*(?:(\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?)\s*[-–—:]?\s*)?(VERY HEAVY|LIGHT|NORMAL|MODERATE|HEAVY|CLOSED|CONGESTED|BUSY|CLEAR)\b',text,re.I)
+    if not gate:
+        raise ValueError("公告未识别到闸口等级")
+    dates=re.findall(r'[A-Za-z]+ \d{1,2},? 20\d\d',text[:gate.start()])
+    if not dates:
+        raise ValueError("公告无日期")
+    day=datetime.strptime(dates[-1].replace(',',''),'%B %d %Y').date().isoformat()
+    return dict(day=day,time=gate[1] or '未标明',level=gate[2].upper(),original=gate[0],url=URL)
+
+def notice():
+    with urlopen(Request(URL,headers={'User-Agent':'VevorGtms/1.0'}),timeout=15) as response:
+        return parse_notice(response.read().decode('utf8','replace'))
+
+def schema(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS gtms_port_morning(
+       source TEXT NOT NULL, day TEXT NOT NULL, stamp TEXT NOT NULL, payload TEXT,
+       problem TEXT NOT NULL, PRIMARY KEY(source,day))""")
+
+def record(db,source,day,stamp,value,error=''):
+    db.execute("""INSERT INTO gtms_port_morning(source,day,stamp,payload,problem) VALUES(?,?,?,?,?)
+      ON CONFLICT(source,day) DO UPDATE SET stamp=excluded.stamp,payload=excluded.payload,
+      problem=excluded.problem WHERE excluded.payload IS NOT NULL OR gtms_port_morning.payload IS NULL""",
+      (source,day,stamp,json.dumps(value,ensure_ascii=False) if value is not None else None,error))
+
+def read(db,source):
+    return [(d,s,json.loads(p) if p else None,e) for d,s,p,e in db.execute(
+        "SELECT day,stamp,payload,problem FROM gtms_port_morning WHERE source=? ORDER BY day DESC LIMIT 90",
+        (source,)).fetchall()]
+
+def sync(connect,home,pnct=notice):
+    now=datetime.now(ET)
+    day=now.date().isoformat()
+    stamp=now.strftime('%Y-%m-%d %H:%M %Z')
+    failed=[]
+    with connect(None) as db:
+        schema(db)
+    for source,fetch in [('PNCT',pnct),('PierTrucker',home)]:
+        problem=''
+        value=None
+        try:
+            value=fetch()
+            if source=='PNCT' and value['day']!=day:
+                problem='官网公告日期为 '+value['day']+'，未取得当日公告'
+                value=None
+        except HTTPError as exc:
+            problem='来源返回 HTTP '+str(exc.code)
+        except Exception as exc:
+            problem='读取或解析失败 '+type(exc).__name__
+        with connect(None) as db:
+            record(db,source,day,stamp,value,problem)
+        print(source,day,problem or 'saved')
+        if problem:
+            failed.append(source)
+    return failed
+
+if __name__=='__main__':
+    from db_backend import connect
+    from terminal_congestion import fetch_home
+    if sync(connect,lambda:fetch_home()[0]):
+        raise SystemExit(1)
