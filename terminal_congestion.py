@@ -50,7 +50,15 @@ def fetch_home():
         rows=parse_home(response.read().decode('utf-8'))
     return rows,datetime.now(ZoneInfo('America/New_York')).strftime('%Y-%m-%d %H:%M %Z')
 
-def morning(st,high,low,user):
+def morning(st,user):
+    first_screen=st.container()
+    with st.expander("港区预警规则 · 仅影响本次查看"):
+        a,b=st.columns(2)
+        high=a.number_input("拥堵线（分钟，含）",2,1440,120)
+        low=b.number_input("低位线（分钟，含）",1,high-1,min(90,high-1))
+        st.caption("按近 2 小时港区周转时间判断，两条线之间显示关注。PNCT 闸口等级以官方公告为准。")
+
+
     from db_backend import connect
     from port_morning import ET,URL,LEVELS,schema,read,sync,parse_notice
     import auth,json
@@ -74,6 +82,8 @@ def morning(st,high,low,user):
         with connect(None) as db:
             pn=read(db,'PNCT')
             area=read(db,'PierTrucker')
+    with first_screen:
+        regional(st,area,today,high,low)
     st.subheader("PNCT 专项监控 · 纽瓦克港")
     st.markdown(f"[PNCT 官方每日运营公告]({URL})")
     if pn and pn[0][0]==today and pn[0][2]:
@@ -91,6 +101,9 @@ def morning(st,high,low,user):
     st.caption('最近 90 条同步记录。官方等级反映观测时点的闸口状况。')
     from pnct_turns import panel
     panel(st,connect,auth.is_admin(user))
+
+
+def regional(st,area,today,high,low):
     st.subheader("美国港区周转时间")
     if area and area[0][0]==today and area[0][2]:
         _,stamp,rows,_=area[0]
@@ -115,14 +128,8 @@ def morning(st,high,low,user):
 def show(user):
     import streamlit as st
     st.title("美国码头拥堵监控")
-    with st.expander("港区预警规则 · 仅影响本次查看"):
-        a,b=st.columns(2)
-        high=a.number_input("拥堵线（分钟，含）",2,1440,120)
-        low=b.number_input("低位线（分钟，含）",1,high-1,min(90,high-1))
-        st.caption("按近 2 小时港区周转时间判断，两条线之间显示关注。PNCT 闸口等级以官方公告为准。")
-
     @st.fragment(run_every=900)
     def snapshots():
-        morning(st,high,low,user)
+        morning(st,user)
     snapshots()
 
