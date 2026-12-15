@@ -341,11 +341,12 @@ def show_account_settings(admin):
     try:
         creds = load_credentials(st)
         if admin:
-            with st.expander("GPA 账号设置 · 仅管理员", expanded=not creds):
-                with st.form("sav_setup", clear_on_submit=True):
-                    name = st.text_input("Username", value="vevor")
-                    password = st.text_input("GPA 激活时设置的密码", type="password", autocomplete="off")
-                    secret = st.text_input("Client Secret", type="password", autocomplete="off")
+            with st.expander("GPA 账号设置 · 仅管理员", expanded=True):
+                with st.form("sav_setup", clear_on_submit=False):
+                    name = st.text_input("Username", value=creds[0] if creds else "vevor")
+                    password = st.text_input("GPA 激活时设置的密码", value=creds[1] if creds else "", type="password", autocomplete="off")
+                    secret = st.text_input("Client Secret", value=creds[2] if creds else "", type="password", autocomplete="off")
+                    st.caption("已保存的凭据自动填入；密码及密钥默认遮挡，可通过输入框的显示图标查看。")
                     if st.form_submit_button("验证并加密保存"):
                         new = [name.strip(), password, secret.strip()]
                         with diagnostics(st, admin, auth_only=True) as trace:
