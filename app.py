@@ -305,7 +305,12 @@ if module == gpa_page:
     import savannah_gpa
     if not hasattr(savannah_gpa, "previous_workdays"):
         reload(savannah_gpa)
-    savannah_gpa.show(is_admin(user))
+    from savannah_release_monitor import show as show_sav_release
+    sav_view = st.radio("萨凡纳港口功能", ["海柜查询", "海柜释放监控"], horizontal=True, key="sav_port_view")
+    if sav_view == "海柜释放监控":
+        show_sav_release(is_admin(user))
+    else:
+        savannah_gpa.show(is_admin(user))
     st.stop()
 if module == "系统使用情况分析":
     system_usage.show(user, APP_NAME)
