@@ -63,7 +63,7 @@ def read(db,source):
         records.append((d,s,value,e))
     return records
 
-def sync(connect,home,pnct=notice):
+def sync(connect,home,pnct=notice,*,notice_only=False,force=False):
     now=datetime.now(ET)
     day=now.date().isoformat()
     stamp=now.strftime('%Y-%m-%d %H:%M %Z')
@@ -71,6 +71,12 @@ def sync(connect,home,pnct=notice):
     with connect(None) as db:
         schema(db)
     for source,fetch in [('PNCT',pnct),('PierTrucker',home)]:
+        if notice_only and source!='PNCT':
+            continue
+        if not force:
+            with connect(None) as db:
+                if any(d==day and v for d,_,v,_ in read(db,source)):
+                    continue
         problem=''
         value=None
         try:
@@ -93,13 +99,14 @@ if __name__=='__main__':
     from db_backend import connect,_pool,database_url
     from terminal_congestion import fetch_home
     try:
-        failed=sync(connect,lambda:fetch_home()[0])
         import os
+        event=os.getenv('GITHUB_EVENT_NAME')
+        failed=sync(connect,lambda:fetch_home()[0],notice_only=event=='push',force=event=='workflow_dispatch')
         from pnct_turns import collect,schema as turn_schema
         with connect(None) as db:
             turn_schema(db)
             attempted=db.execute('SELECT 1 FROM gtms_pnct_fetch WHERE local_day=?',(datetime.now(ET).date().isoformat(),)).fetchone()
-        if os.getenv('GITHUB_EVENT_NAME')!='push' or not attempted:
+        if event!='push' and (not attempted or event=='workflow_dispatch'):
             print('PNCT Truck Turn Time',collect(connect))
     finally:
         _pool(database_url()).close()
