@@ -3,6 +3,82 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import pandas as pd
 
+import re
+from urllib.request import Request, urlopen
+from urllib.parse import urljoin
+from lxml import html
+
+HOME = 'https://piertrucker.com/'
+REGIONS = {
+    'la': ('洛杉矶 / 长滩','la'),
+    'seattle': ('西雅图 / 塔科马','seattle'),
+    'oakland': ('奥克兰','oakland'),
+    'ny': ('纽约 / 新泽西 / 波士顿','ny'),
+    'empties?site=10&nodiff': ('萨凡纳','savannah'),
+    'virginia': ('弗吉尼亚 / 巴尔的摩','virginia'),
+    'sc': ('南卡罗来纳','sc'),
+    'houston': ('休斯顿 / 新奥尔良','houston'),
+}
+
+def minutes(value):
+    match=re.fullmatch(r'(?:(\d+)h\s*)?(?:(\d+)m)?',value.strip())
+    if match and value.strip():
+        result=int(match[1] or 0)*60+int(match[2] or 0)
+        return result or None
+
+def parse_home(raw):
+    doc=html.fromstring(raw)
+    for span in doc.xpath('//span[contains(@class,"d-none")]'):
+        span.drop_tree()
+    links={a.strip('/').lower() for a in doc.xpath('//a/@href')}
+    stats={}
+    for table in doc.xpath('//table'):
+        headers=[e.text_content().strip() for e in table.xpath('.//th')]
+        if headers[:8]!=['Turn Time','2h','24h','7d','30d','90d','Dwell Time','Turns']:
+            continue
+        for tr in table.xpath('.//tr'):
+            cells=[e.text_content().strip() for e in tr.xpath('./td')]
+            if len(cells)==8:
+                stats[cells[0].lower()]=[minutes(v) for v in cells[1:6]]+[cells[6] or None,cells[7] or None]
+    if not any(code in stats for _,code in REGIONS.values()):
+        raise ValueError('无法识别首页周转表')
+    return [(region,code.upper() if code in stats else '—',urljoin(HOME,path) if path in links else HOME,
+             *stats.get(code,[None]*7)) for path,(region,code) in REGIONS.items() if path in links or code in stats]
+
+def fetch_home():
+    with urlopen(Request(HOME,headers={'User-Agent':'VevorGtms/1.0'}),timeout=10) as response:
+        rows=parse_home(response.read().decode('utf-8'))
+    return rows,datetime.now(ZoneInfo('America/New_York')).strftime('%Y-%m-%d %H:%M %Z')
+
+def regional(st,high,low):
+    st.subheader("美国港区周转时间")
+    cached=st.cache_data(ttl=900,show_spinner=False)(fetch_home)
+    @st.fragment(run_every=900)
+    def panel():
+        if st.button('刷新港区数据'):
+            cached.clear()
+        try:
+            with st.spinner('正在读取 PierTrucker 首页'):
+                rows,stamp=cached()
+        except (OSError,ValueError,html.etree.LxmlError):
+            st.warning('PierTrucker 首页暂不可用或表格已变化，暂停港区判断。[查看来源](https://piertrucker.com/)')
+            return
+        st.caption(f'[PierTrucker 首页]({HOME}) · 读取于 {stamp} · 页面打开期间每 15 分钟刷新。来源未标注数据生成时间。')
+        result=[]
+        for region,code,url,two,day,week,month,quarter,dwell,turns in rows:
+            status=('⚪ 暂无2小时数据' if two is None else '🔴 拥堵预警' if two>=high else
+                    '🟠 关注' if two>low else '🟢 低位')
+            result.append({'区域入口':region,'统计范围':code,'2小时信号':status,'2小时':two,'24小时':day,
+                           '7天':week,'30天':month,'90天':quarter,'堆存时长':dwell,'Turns':turns,'详情':url})
+        flagged=[r['统计范围'] for r in result if r['2小时信号'].startswith('🔴')]
+        if flagged:
+            st.error('近 2 小时周转达到预警线 · '+'、'.join(flagged))
+        st.dataframe(pd.DataFrame(result),hide_index=True,use_container_width=True,
+                     column_config={'详情':st.column_config.LinkColumn('详情',display_text='查看')})
+        st.caption('周转时间单位为分钟。统计范围沿用首页原始标签，区域入口可能覆盖多个港口。空值表示来源未提供，详情可能需要登录。港区信号仅供调度参考，停收费建议依据下方单码头记录。')
+    panel()
+
+
 def assess(rows, today, minimum=5, high=120, low=90):
     if not rows:
         return '暂无数据', '补充提柜记录'
@@ -57,7 +133,6 @@ def show(user):
     from db_backend import connect
     import auth
     st.title("美国码头拥堵监控")
-    st.caption("按码头汇总进口重柜单提。周转时间从到达排队点至重柜出闸，含闸外等候。数据由运营人员录入，非实时港口接口。")
     with connect(None) as db:
         init(db)
         ports=catalog(db)
@@ -70,6 +145,9 @@ def show(user):
         low=b.number_input("恢复线（分钟，含）",1,high-1,min(90,high-1))
         minimum=c.number_input("每日最低样本量",1,10000,5)
         st.caption("仅采用码头当地今天或昨天的最新记录。连续三个自然日均达最低样本量且日中位数不超过恢复线，最新费率大于零时提示取消。缺报、停工日不跨天累计。")
+    regional(st,high,low)
+    st.subheader('单码头监控与拥堵费复核')
+    st.caption("运营人员录入进口重柜单提数据，从排队至出闸，含闸外等候。")
     def local(k):
         state=ports[k].split(' · ')[0]
         zone='Los_Angeles' if state in ('CA','WA','OR') else 'Chicago' if state in ('TX','LA','AL','MS','IL') else 'New_York'
@@ -91,7 +169,7 @@ def show(user):
     for r in cancel.to_dict('records'):
         st.success(f"{r['码头']} · 建议取消拥堵费（每柜 ${r['每柜美元']:,.2f}）。请商务核实供应商、合同及停收生效日。")
     if missing.all():
-        st.info('目前没有足够的新数据判断拥堵或恢复。请在下方录入每日数据。')
+        st.info('单码头目前没有足够的新数据判断拥堵或恢复。请在下方录入每日数据。')
     active=st.checkbox('仅看有记录的码头',value=bool(data))
     st.dataframe(df[df.最新日期.notna()] if active else df,hide_index=True,use_container_width=True)
     key=st.selectbox('查看码头',list(ports),format_func=ports.get)
