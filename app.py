@@ -269,6 +269,21 @@ if module not in allowed_modules:
 
 import system_usage
 system_usage.record(user, module, APP_NAME)
+hou_views = {
+    "港后LFD智能预警管理":"海柜释放监控",
+    "港后供应商绩效管理":"提还柜核验",
+    "拖车行异常费用管理":"历史与费用取证",
+    "美国码头拥堵监控":"码头效率",
+    "港后运营工作台-美国":"海柜释放监控",
+    "港口与铁路到站动态监控中心-美国":"船期与产能",
+    "货柜详细信息查询":"历史与费用取证",
+    "美国港后供应商计划与执行管理":"船期与产能",
+}
+if module in hou_views and "休斯顿港口海柜查询" in allowed_modules:
+    if st.checkbox("查看休斯顿港口数据 · "+hou_views[module],key="hou_context_"+module):
+        from hou_ops import show as hou_context
+        hou_context(False,hou_views[module])
+        st.stop()
 if module == "美国码头拥堵监控":
     from terminal_congestion import show
     show(user)
@@ -294,10 +309,10 @@ if module == hou_visits:
     st.stop()
 if module == hou_page:
     from houston_evp import show
-    from houston_release_monitor import show as show_release_monitor
-    view = st.radio("休斯顿港口功能", ["单柜查询", "海柜释放监控"], horizontal=True)
-    if view == "海柜释放监控":
-        show_release_monitor(is_admin(user))
+    from hou_ops import show as show_release_monitor
+    view = st.radio("休斯顿港口功能", ["单柜查询", "海柜释放监控", "历史与费用取证", "提还柜核验", "预约监控", "船期与产能", "码头效率", "同步与接口验证"], horizontal=True)
+    if view != "单柜查询":
+        show_release_monitor(is_admin(user),view)
     else:
         show(is_admin(user))
     st.stop()
@@ -344,7 +359,7 @@ def show_help_center(user, allowed_modules):
         ("美国码头拥堵监控", "美国码头拥堵监控", "查看 PNCT 官方闸口公告、历史繁忙程度和 PierTrucker 美国港区周转时间。"),
         ("美国萨凡纳船舶到港计划查询", "萨凡纳船舶到港计划", "查询 GPA 未来 28 天船期，按船名、航次和码头筛选并查看截收时间。"),
         ("美国休斯顿船舶到港计划查询", "休斯顿港口船舶访问计划", "查看 EVP 船期、活跃船舶、泊位与航司截收时间。"),
-        ("美国休斯顿港口海柜查询", "休斯顿港口海柜查询", "输入单个柜号查询 Port Houston 的码头状态、限制及时间记录。"),
+        ("美国休斯顿港口海柜查询", "休斯顿港口海柜查询", "批量检查放行和 LFD，追溯事件、闸口、预约、船期与费用证据。"),
         ("美国萨凡纳港口海柜查询", "萨凡纳港口海柜状态查询", "输入 1–50 个柜号查询 GPA 可提状态，或查看已有缓存。所有用户每小时共享一次港口查询。"),
         ("货柜详细信息查询", "货柜详细信息查询", "通过页面查询条件定位货柜，核对排柜单号及箱号，查看运输节点及时间记录。排柜单号为业务唯一标识。"),
         ("美国港后供应商计划与执行管理", "美国港后供应商计划与执行管理", "维护或导入年度区域分配计划及产能，选择月份区间比较计划占比、实际占比和差额；各区域计划占比合计应为100%。"),
@@ -1186,3 +1201,4 @@ else:
         finally:
             os.unlink(path)
     st.write("数据库记录数", len(df))
+
