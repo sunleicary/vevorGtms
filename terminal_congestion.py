@@ -73,12 +73,11 @@ def morning(st,user):
           ('PNCT',first['day'],'2026-12-14 官网人工核对',json.dumps(first),''))
         pn=read(db,'PNCT')
         area=read(db,'PierTrucker')
-    st.caption("每日 08:00 美东时间同步 · 页面每 15 分钟检查数据库 · 采集时间与官方观测时间分别记录")
-    due=now.hour>=8 and any(not items or items[0][0]!=today for items in (pn,area))
-    manual=auth.is_admin(user) and st.button("补采今日公告及港区数据",disabled=now.hour<8)
-    if manual or (due and (now.hour,now.minute)>=(8,30)):
+    st.caption("每日 10:00 美东时间同步 · 页面每 15 分钟检查数据库 · 采集时间与官方观测时间分别记录")
+    manual=auth.is_admin(user) and st.button("补采今日公告及港区数据",disabled=now.hour<10)
+    if manual:
         with st.spinner("补采今日数据"):
-            sync(connect,lambda:fetch_home()[0])
+            sync(connect,lambda:fetch_home()[0],force=True)
         with connect(None) as db:
             pn=read(db,'PNCT')
             area=read(db,'PierTrucker')
