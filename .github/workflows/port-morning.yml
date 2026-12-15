@@ -22,40 +22,24 @@ jobs:
       - run: python3 port_morning.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PIERTRUCKER_USERNAME: ${{ secrets.PIERTRUCKER_USERNAME }}
-          PIERTRUCKER_PASSWORD: ${{ secrets.PIERTRUCKER_PASSWORD }}
       - name: Verify PNCT records in TMS
         if: always()
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PIERTRUCKER_USERNAME: ${{ secrets.PIERTRUCKER_USERNAME }}
-          PIERTRUCKER_PASSWORD: ${{ secrets.PIERTRUCKER_PASSWORD }}
         run: |
           python3 - <<'PY'
           import os
           from datetime import datetime
           from port_morning import ET, read
           from db_backend import connect, _pool, database_url
-          from pnct_turns import collect
           day = datetime.now(ET).date().isoformat()
           try:
               with connect(None) as db:
                   item = next((v for d, _, v, _ in read(db, 'PNCT') if d == day), None)
-                  attempt = db.execute('SELECT result FROM gtms_pnct_fetch WHERE local_day=?',(day,)).fetchone()
               if item:
                   print('PNCT database verified', day, item['time'], item['level'])
               else:
                   print('::warning::No verified PNCT bulletin for', day)
-              status = attempt[0] if attempt else 'No attempt'
-              if os.getenv('GITHUB_EVENT_NAME')!='push' and status.startswith('未配置') and os.getenv('PIERTRUCKER_USERNAME') and os.getenv('PIERTRUCKER_PASSWORD'):
-                  status = collect(connect)
-              with connect(None) as db:
-                  count = db.execute("SELECT COUNT(*) FROM gtms_pnct_turns WHERE captured LIKE ?",(day+'%',)).fetchone()[0]
-              print('PNCT turn records added today',count)
-              if not status.startswith('读取 '):
-                  print('::warning::PNCT Truck Turn Time',status)
-              else:
-                  print('PNCT Truck Turn Time',status)
           finally:
               _pool(database_url()).close()
           PY
