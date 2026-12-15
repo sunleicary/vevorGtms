@@ -69,9 +69,9 @@ class Client:
             params['predicate']=keys[k]+'='+value
             if k=='订舱':params['predicate']='subType=BOOK and '+params['predicate']
         if k=='船量':params['visitId']=value
-        if k in fields:params['fields']=fields[k]
+        if k in fields and k!="预约":params['fields']=fields[k]
         rows=[]
-        for _ in range(20):
+        for _ in range(80 if k=="船期" else 20):
             time.sleep(.3)
             req=Request(ROOT+'/'+paths[k]+'?'+urlencode(params),headers={'Authorization':'Bearer '+self.token})
             try: obj=api.fetch(req,k,allow_list=True)
@@ -89,7 +89,7 @@ class Client:
                 if k in keys and str(v.get(keys[k],'')).upper()!=value:raise api.LookupFailure('返回标识不匹配')
                 if k in fields:
                     allowed={f.split('.')[0] for f in fields[k].split(',')}
-                    if k=='预约':allowed.update(['appointmentDate','appointmentTime','slotStart','slotEnd','startTime','endTime'])
+                    if k=='预约':allowed.update(['appointmentDate','appointmentTime','slotStart','slotEnd','startTime','endTime','appointmentNbr','appointment-date','appointment-time','apptDate','apptTime','timeSlot'])
                     v={x:y for x,y in v.items() if x in allowed}
                 rows.append(v)
             nxt=(obj.get('paging') or {}).get('next') if isinstance(obj,dict) else None
@@ -125,7 +125,9 @@ def run(selected=None,force=False):
             rows=client.query(k,value,f)
             if k=='船期':
                 rows=[{a:v.get(a) for a in api.VISIT_FIELDS+['berths','lines'] if a in v} | {'facility':facility(v)} for v in rows if v.get('visitId')]
-                if rows:api.visit_cache('visits',(now(),rows,None))
+                for v in rows:
+                    for key in ('berths','lines'):
+                        if not isinstance(v.get(key),list):v[key]=[]
             save(ref,k,'成功' if rows else '无匹配',rows)
             return rows
         except api.LookupFailure as e:
@@ -138,10 +140,14 @@ def run(selected=None,force=False):
         return x['checked'].timestamp() if x else 0
     start=time.monotonic()
     count=0
-    for ref in sorted(selected or src,key=lambda k:(bool(src[k]['进口实际提箱时间']),order(k))):
-        if time.monotonic()-start>550 or (os.getenv("GITHUB_EVENT_NAME")=="push" and count>=2):break
+    queue=sorted(selected or src,key=lambda k:(order(k),not bool(src[k]['ATA日期'])))
+    if os.getenv('GITHUB_EVENT_NAME')=='push':
+        recent=sorted((k for k in src if src[k]['ATA日期']),key=lambda k:str(src[k]['ATA日期']),reverse=True)
+        queue=[k for k in recent if not src[k]['进口实际提箱时间']][:2]+[k for k in recent if src[k]['进口实际提箱时间']][:2]
+    for ref in queue:
+        if time.monotonic()-start>550 or (os.getenv("GITHUB_EVENT_NAME")=="push" and count>=4):break
         r=src[ref];n=r['箱号']
-        if r['实际还柜日期'] and not force:continue
+        if r['实际还柜日期'] and not force and os.getenv('GITHUB_EVENT_NAME')!='push':continue
         eta=stamp(r['ETA日期'])
         if not force and not r['ATA日期'] and eta and (eta.date()-now().date()).days>7:continue
         old=match(data(prev.get((ref,'库存'))),r)
@@ -288,6 +294,7 @@ def show(admin,view):
         filt=st.multiselect('风险筛选',df.风险.unique())
         if filt:df=df[df.风险.isin(filt)]
         table(df.sort_values('码头LFD'))
+        st.download_button('导出当前待办',df.to_csv(index=False).encode('utf-8-sig'),'HOU.csv')
     elif view=='提还柜核验':
         st.caption('DI / RM 采用唯一 COMPLETE 交易处理时间。港外还空需 EIR。差异为港口减台账，台账仅有日期时请按日核实。')
         table(df[['单号','柜号','供应商','出场','重柜DI处理','台账提柜','提柜差异小时','空柜RM处理','台账还空','还空差异小时']])
@@ -313,7 +320,19 @@ def show(admin,view):
         st.download_button('下载核验证据',json.dumps(evidence,default=str,ensure_ascii=False,indent=2),r['箱号']+'.json')
     elif view=='预约监控':
         st.caption('按柜号返回可见预约，可能跨航次。未匹配不能证明无约。取消状态请结合预约号核实。')
-        table([dict(监控编号=k,查询=d,**v) for k in src for x in [idx.get((k,'预约'))] for d in [x['status'] if x else '未查询'] for v in data(x) or [{}]])
+        appointments=[]
+        for ref in src:
+            x=idx.get((ref,'预约'))
+            for v in data(x) or [{}]:
+                state=str(v.get('state','')).upper()
+                day=stamp(v.get('appointmentDate') or v.get('apptDate') or v.get('appointment-date') or v.get('slotStart'))
+                d=detail(ref,src[ref],idx)
+                alert='已取消，核实改约' if 'CANCEL' in state else '核实预约'
+                if day and d['码头LFD'] and str(day.date())>d['码头LFD']:alert='预约日期晚于LFD'
+                elif day and day.date()<now().date() and d['风险']!='已提' and 'CANCEL' not in state:alert='已过预约日，核实出闸'
+                elif v and day and 'CANCEL' not in state:alert='核实履约'
+                appointments.append({'柜号':src[ref]['箱号'],'供应商':src[ref]['港后拖车行'],'提示':alert,'预约日':day,'状态':state,'预约号':str(v.get('id','')),'查询':x['status'] if x else '未查询','最近检查':str(x['checked']) if x else ''})
+        table(appointments)
     elif view=='船期与产能':
         cap=st.number_input('每家车队每日模拟提柜能力（柜）',1,9999,10)
         ships=data(idx.get(('HOU','船期')))
@@ -347,6 +366,8 @@ def show(admin,view):
                 floor=now().date()-timedelta(days=days-1)
                 g.append({'码头':f,'近几天':days,**{c:sum(bool(stamp(t) and stamp(t).date()>=floor) for t in part[c]) for c in ['重柜DI处理','空柜RM处理']}})
         table(g)
+        raw=[{'柜号':r['箱号'],'码头':facility(v),'类型':v.get('subType'),'状态':v.get('status'),'车队ID':v.get('trkcoId'),'处理时间':api.local(v.get('handled')),'OCR周转原值':v.get('tranFlexString07')} for ref,r in src.items() for v in data(idx.get((ref,'闸口')))]
+        with st.expander('闸口交易及原始周转字段 · 含历史记录'):table(raw)
 if __name__=='__main__':
     from db_backend import _pool,database_url
     try:
