@@ -134,9 +134,10 @@ def assess(rows, today, minimum=5, high=120, low=90):
 def catalog(db):
     ports={'PNCT':'NJ · PNCT'}
     if db.execute("SELECT to_regclass('gtms_terminals_v2'), to_regclass('gtms_ports_v2')").fetchone()[0] and db.execute("SELECT to_regclass('gtms_ports_v2')").fetchone()[0]:
-        for tid, name, state, port in db.execute("""SELECT t.terminal_id,t.terminal_name,p.state_code,p.port_name
+        for row in db.execute("""SELECT t.terminal_id,t.terminal_name,p.state_code,p.port_name
             FROM gtms_terminals_v2 t JOIN gtms_ports_v2 p ON p.port_id=t.port_id
             WHERE p.country_code='US' ORDER BY p.state_code,t.terminal_name""").fetchall():
+            tid,name,state,port=(row[i] for i in range(4))
             if name and 'PNCT' not in name.upper() and 'PORT NEWARK CONTAINER TERMINAL' not in name.upper():
                 ports[str(tid)]=f'{state or "US"} · {port} / {name} (#{tid})'
     return ports
@@ -155,7 +156,8 @@ def save(db, params):
 
 def history(db):
     data={}
-    for k,d,n,m,f,s in db.execute("SELECT terminal,day,samples,minutes,fee,evidence FROM gtms_terminal_turn_daily ORDER BY day DESC").fetchall():
+    for row in db.execute("SELECT terminal,day,samples,minutes,fee,evidence FROM gtms_terminal_turn_daily ORDER BY day DESC").fetchall():
+        k,d,n,m,f,s=(row[i] for i in range(6))
         data.setdefault(k,[]).append((date.fromisoformat(d),n,m,f,s))
     return data
 
