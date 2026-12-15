@@ -1,12 +1,12 @@
 name: US port morning snapshot
 on:
   schedule:
-    - cron: '0 8 * * *'
+    - cron: '0 10 * * *'
       timezone: America/New_York
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['pnct_daily.txt', '.github/workflows/port-morning.yml']
+    paths: ['pnct_daily.txt']
 permissions:
   contents: read
 concurrency: port-morning
@@ -47,7 +47,7 @@ jobs:
               else:
                   print('::warning::No verified PNCT bulletin for', day)
               status = attempt[0] if attempt else 'No attempt'
-              if status.startswith('未配置') and os.getenv('PIERTRUCKER_USERNAME') and os.getenv('PIERTRUCKER_PASSWORD'):
+              if os.getenv('GITHUB_EVENT_NAME')!='push' and status.startswith('未配置') and os.getenv('PIERTRUCKER_USERNAME') and os.getenv('PIERTRUCKER_PASSWORD'):
                   status = collect(connect)
               with connect(None) as db:
                   count = db.execute("SELECT COUNT(*) FROM gtms_pnct_turns WHERE captured LIKE ?",(day+'%',)).fetchone()[0]
