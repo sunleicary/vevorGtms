@@ -94,9 +94,17 @@ if __name__=='__main__':
     from terminal_congestion import fetch_home
     try:
         failed=sync(connect,lambda:fetch_home()[0])
+        import os
+        from pnct_turns import collect,schema as turn_schema
+        with connect(None) as db:
+            turn_schema(db)
+            attempted=db.execute('SELECT 1 FROM gtms_pnct_fetch WHERE local_day=?',(datetime.now(ET).date().isoformat(),)).fetchone()
+        if os.getenv('GITHUB_EVENT_NAME')!='push' or not attempted:
+            print('PNCT Truck Turn Time',collect(connect))
     finally:
         _pool(database_url()).close()
     if failed:
         if "PierTrucker" in failed:
             raise SystemExit(1)
         print("::warning::PNCT daily notice pending official verification")
+
