@@ -269,21 +269,6 @@ if module not in allowed_modules:
 
 import system_usage
 system_usage.record(user, module, APP_NAME)
-hou_views = {
-    "港后LFD智能预警管理":"海柜释放监控",
-    "港后供应商绩效管理":"提还柜核验",
-    "拖车行异常费用管理":"历史与费用取证",
-    "美国码头拥堵监控":"码头效率",
-    "港后运营工作台-美国":"海柜释放监控",
-    "港口与铁路到站动态监控中心-美国":"船期与产能",
-    "货柜详细信息查询":"历史与费用取证",
-    "美国港后供应商计划与执行管理":"船期与产能",
-}
-if module in hou_views and "休斯顿港口海柜查询" in allowed_modules:
-    if st.checkbox("查看休斯顿港口数据 · "+hou_views[module],key="hou_context_"+module):
-        from hou_ops import show as hou_context
-        hou_context(False,hou_views[module])
-        st.stop()
 if module == "美国码头拥堵监控":
     from terminal_congestion import show
     show(user)
