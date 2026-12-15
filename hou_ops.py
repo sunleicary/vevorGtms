@@ -118,9 +118,10 @@ def run(selected=None,force=False):
     src=ledger()
     prev=last(load())
     client=Client()
+    tick=now().timestamp()
     def due(ref,k,minutes):
         old=prev.get((ref,k))
-        return force or not old or (now()-old['checked']).total_seconds()>=minutes*60
+        return force or not old or int(tick//(minutes*60))>int(old['checked'].timestamp()//(minutes*60))
     def get(ref,k,value='',f=''):
         try:
             rows=client.query(k,value,f)
@@ -146,28 +147,29 @@ def run(selected=None,force=False):
         recent=sorted((k for k in src if src[k]['ATA日期']),key=lambda k:str(src[k]['ATA日期']),reverse=True)
         queue=[k for k in recent if not src[k]['进口实际提箱时间']][:2]+[k for k in recent if src[k]['进口实际提箱时间']][:2]
     for ref in queue:
-        if time.monotonic()-start>550 or (os.getenv("GITHUB_EVENT_NAME")=="push" and count>=4):break
+        if time.monotonic()-start>2700 or (os.getenv("GITHUB_EVENT_NAME")=="push" and count>=4):break
         r=src[ref];n=r['箱号']
         if r['实际还柜日期'] and not force and os.getenv('GITHUB_EVENT_NAME')!='push':continue
         eta=stamp(r['ETA日期'])
         if not force and not r['ATA日期'] and eta and (eta.date()-now().date()).days>7:continue
         old=match(data(prev.get((ref,'库存'))),r)
-        deadline=stamp(api.field(old,'ufvFlex.flexDate02') or old.get('lastFreeDay'))
-        interval=15 if deadline and (deadline.date()-now().date()).days<=1 else 30
-        if r['进口实际提箱时间']:interval=60
-        if not r['ATA日期'] and eta and eta.date()>now().date():interval=240
+        interval=480 if r['进口实际提箱时间'] else 240
         signal=prev.get((ref,'订阅'))
-        current=prev.get((ref,'库存'))
-        if os.getenv('GITHUB_EVENT_NAME')!='push' and not due(ref,'库存',interval) and not (signal and current and signal['checked']>current['checked']):continue
+        previous_event=prev.get((ref,'事件'))
+        changed=signal and (not previous_event or signal['checked']>previous_event['checked'])
+        if due(ref,'预约',240) and not r['进口实际提箱时间']:get(ref,'预约',n)
+        if not due(ref,'库存',interval):
+            if changed or due(ref,'事件',1440):
+                get(ref,'事件',n,facility(old))
+            continue
         rows=get(ref,'库存',n);count+=1
         v=match(rows,r)
         f=facility(v) or facility(old)
-        if due(ref,'预约',60) and not r['进口实际提箱时间']:get(ref,'预约',n)
         if not f and len(rows)==1:f=facility(rows[0])
         if f not in ('BPT','BCT','TBT'):f=''
         if rows or r['ATA日期'] or f in ('BPT','BCT','TBT'):
             get(ref,'闸口',n,f)
-            if due(ref,'事件',1440) or old!=v:get(ref,'事件',n,f)
+            if changed or due(ref,'事件',1440) or old!=v:get(ref,'事件',n,f)
     return count
 def detail(ref,r,idx):
     def log(k):return idx.get((ref,k))
@@ -178,7 +180,7 @@ def detail(ref,r,idx):
     out=stamp(api.field(v,'timestamps.timeOut'))
     cutoff=stamp(api.field(v,'ufvFlex.flexDate02') or v.get('lastFreeDay'))
     days=(cutoff.date()-now().date()).days if cutoff else None
-    stale=not x or (now()-x['checked']).total_seconds()>7200
+    stale=not x or (now()-x['checked']).total_seconds()>(28800 if r['进口实际提箱时间'] else 14400)
     status=s['提柜判断'] if v and not stale else '待核实'
     gate=data(log('闸口'))
     verified={}
@@ -284,7 +286,7 @@ def show(admin,view):
     if view=='海柜释放监控':
         for c,title,m in zip(st.columns(4),['可提未提','存在限制','两天内到期或超期','待核实'],[(df.状态=='可提（港口状态）')&(df.风险!='已提'),df.状态.str.contains('不可提'),df.风险.isin(['已超期','今天到期','明天到期','关注']),df.状态=='待核实']):
             c.metric(title,int(m.sum()))
-        st.caption('航司覆盖值为空时仍需向船司核实。未见限制不能证明独立放行。最近检查超过两小时的状态待核实。')
+        st.caption('航司覆盖值为空时仍需向船司核实。未见限制不能证明独立放行。待提柜超过4小时、已提待还空超过8小时未更新时，状态待核实。')
         changes={}
         for entry in logs:
             if entry['kind']=='库存' and entry['ref'] in src:changes.setdefault(entry['ref'],[]).append(entry)
