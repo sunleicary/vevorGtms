@@ -294,7 +294,12 @@ if module == hou_visits:
     st.stop()
 if module == hou_page:
     from houston_evp import show
-    show(is_admin(user))
+    from houston_release_monitor import show as show_release_monitor
+    view = st.radio("休斯顿港口功能", ["单柜查询", "海柜释放监控"], horizontal=True)
+    if view == "海柜释放监控":
+        show_release_monitor(is_admin(user))
+    else:
+        show(is_admin(user))
     st.stop()
 if module == gpa_page:
     import savannah_gpa
