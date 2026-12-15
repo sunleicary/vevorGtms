@@ -2,17 +2,14 @@ name: Houston EVP operations
 on:
   workflow_dispatch:
   schedule:
-    - cron: '7,22,37,52 * * * *'
-  push:
-    branches: [main]
-    paths: ['.github/workflows/hou-sync.yml']
+    - cron: '7 */4 * * *'
 permissions:
   contents: read
 concurrency: hou-import
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
