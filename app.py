@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-24" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-25" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     try:
         reload(auth)
     except ImportError:
@@ -443,12 +443,18 @@ if page == "港前港后拖车供应商管理":
 
 if page == "数据库连接状态":
     show_database_status(user, DB)
-    if is_admin(user):
-        import houston_evp
-        st.subheader("港口 API 账号管理")
-        houston_evp._configure(st, True, settings=True)
-        import savannah_gpa
-        savannah_gpa.show_account_settings(True)
+    st.stop()
+
+if page == "港口API账号管理":
+    if not is_admin(user):
+        st.error("仅系统管理员可访问港口API账号管理。")
+        st.stop()
+    st.title("港口API账号管理")
+    st.caption("集中管理港口接口凭据；业务查询页面自动读取已保存的账号。")
+    import houston_evp
+    import savannah_gpa
+    houston_evp._configure(st, True, settings=True)
+    savannah_gpa.show_account_settings(True)
     st.stop()
 
 if page == "数据库备份中心":
