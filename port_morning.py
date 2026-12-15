@@ -102,12 +102,6 @@ if __name__=='__main__':
         import os
         event=os.getenv('GITHUB_EVENT_NAME')
         failed=sync(connect,lambda:fetch_home()[0],notice_only=event=='push',force=event=='workflow_dispatch')
-        from pnct_turns import collect,schema as turn_schema
-        with connect(None) as db:
-            turn_schema(db)
-            attempted=db.execute('SELECT 1 FROM gtms_pnct_fetch WHERE local_day=?',(datetime.now(ET).date().isoformat(),)).fetchone()
-        if event!='push' and (not attempted or event=='workflow_dispatch'):
-            print('PNCT Truck Turn Time',collect(connect))
     finally:
         _pool(database_url()).close()
     if failed:
