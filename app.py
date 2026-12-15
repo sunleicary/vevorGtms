@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-25" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-26" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     try:
         reload(auth)
     except ImportError:
@@ -168,7 +168,7 @@ with st.sidebar:
     hou_page = "休斯顿港口海柜查询"
     schedule_page = "萨凡纳船舶到港计划"
     hou_visits = "休斯顿港口船舶访问计划"
-    requested_port = {"congestion": "美国码头拥堵监控", "hou-visits": hou_visits, "sav-week": gpa_page, "sav-schedule": schedule_page, "sav": gpa_page, "hou": hou_page}.get(st.query_params.get("port"))
+    requested_port = {"hou-yard":"海柜释放及可提状态监控中心", "congestion": "美国码头拥堵监控", "hou-visits": hou_visits, "sav-week": gpa_page, "sav-schedule": schedule_page, "sav": gpa_page, "hou": hou_page}.get(st.query_params.get("port"))
     if requested_port and requested_port in allowed_modules:
         st.session_state["gtms_active_module"] = requested_port
     elif requested_port in (schedule_page, hou_visits):
@@ -212,7 +212,7 @@ with st.sidebar:
                     use_container_width=True,
                     type="primary" if active else "secondary",
                 ):
-                    if st.query_params.get("port") in ("sav", "hou", "sav-schedule", "sav-week", "hou-visits", "congestion"):
+                    if st.query_params.get("port") in ("sav", "hou", "sav-schedule", "sav-week", "hou-visits", "congestion", "hou-yard"):
                         del st.query_params["port"]
                     st.session_state["gtms_active_module"] = item
                     st.rerun()
@@ -292,6 +292,10 @@ if module == hou_visits:
         reload(houston_evp)
     houston_evp.show_visits(is_admin(user))
     st.stop()
+if module == "海柜释放及可提状态监控中心":
+    from hou_yard import show
+    show()
+    st.stop()
 if module == hou_page:
     from houston_evp import show
     from hou_ops import show as show_release_monitor
@@ -344,6 +348,7 @@ def show_help_center(user, allowed_modules):
         ("美国码头拥堵监控", "美国码头拥堵监控", "查看 PNCT 官方闸口公告、历史繁忙程度和 PierTrucker 美国港区周转时间。"),
         ("美国萨凡纳船舶到港计划查询", "萨凡纳船舶到港计划", "查询 GPA 未来 28 天船期，按船名、航次和码头筛选并查看截收时间。"),
         ("美国休斯顿船舶到港计划查询", "休斯顿港口船舶访问计划", "查看 EVP 船期、活跃船舶、泊位与航司截收时间。"),
+        ("海柜释放及可提状态监控中心","海柜释放及可提状态监控中心","按航司、码头、放行限制及LFD筛选休斯顿港在场进口柜。"),
         ("美国休斯顿港口海柜查询", "休斯顿港口海柜查询", "批量检查放行和 LFD，追溯事件、闸口、预约、船期与费用证据。"),
         ("美国萨凡纳港口海柜查询", "萨凡纳港口海柜状态查询", "输入 1–50 个柜号查询 GPA 可提状态，或查看已有缓存。所有用户每小时共享一次港口查询。"),
         ("货柜详细信息查询", "货柜详细信息查询", "通过页面查询条件定位货柜，核对排柜单号及箱号，查看运输节点及时间记录。排柜单号为业务唯一标识。"),
@@ -1186,4 +1191,5 @@ else:
         finally:
             os.unlink(path)
     st.write("数据库记录数", len(df))
+
 
