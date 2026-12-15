@@ -115,7 +115,7 @@ def regional(st,area,today,high,low):
         status=('⚪ 暂无2小时数据' if two is None else '🔴 拥堵预警' if two>=high else
                 '🟠 关注' if two>low else '🟢 低位')
         result.append({'区域入口':region,'统计范围':code,'2小时信号':status,'2小时':two,'24小时':day,
-                       '7天':week,'30天':month,'90天':quarter,'堆存时长':dwell,'Turns':turns,'详情':url})
+                       '7天':week,'30天':month,'90天':quarter,'堆存时长':dwell,'Turns（平均每天趟数）':turns,'详情':url})
     flagged=[r['统计范围'] for r in result if r['2小时信号'].startswith('🔴')]
     if flagged:
         st.error('近 2 小时周转达到预警线 · '+'、'.join(flagged))
