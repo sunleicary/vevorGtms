@@ -89,6 +89,8 @@ def morning(st,high,low,user):
               '官方原文':v['original'] if v else error,'采集记录':stamp} for day,stamp,v,error in pn]
     st.dataframe(pd.DataFrame(records),hide_index=True,use_container_width=True,height=215)
     st.caption('最近 90 条同步记录。官方等级反映观测时点的闸口状况。')
+    from pnct_turns import panel
+    panel(st,connect,auth.is_admin(user))
     st.subheader("美国港区周转时间")
     if area and area[0][0]==today and area[0][2]:
         _,stamp,rows,_=area[0]
@@ -123,3 +125,4 @@ def show(user):
     def snapshots():
         morning(st,high,low,user)
     snapshots()
+
