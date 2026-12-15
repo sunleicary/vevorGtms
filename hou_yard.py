@@ -75,11 +75,12 @@ if __name__=='__main__':
     try:sync()
     finally:_pool(database_url()).close()
 
-def show():
+def show(show_title=True):
     import streamlit as st
     import pandas as pd
     from hou_ops import ledger,stamp
-    st.title(TITLE)
+    if show_title:
+        st.title(TITLE)
     st.caption('休斯顿港 · 每 8 小时采集授权范围内在场进口柜 · 时间按休斯顿当地显示')
     st.button('刷新数据库视图')
     with connect(None) as db:
