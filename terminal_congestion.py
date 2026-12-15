@@ -73,7 +73,7 @@ def morning(st,user):
           ('PNCT',first['day'],'2026-12-14 官网人工核对',json.dumps(first),''))
         pn=read(db,'PNCT')
         area=read(db,'PierTrucker')
-    st.caption("每日 10:00 美东时间同步 · 页面每 15 分钟检查数据库 · 采集时间与官方观测时间分别记录")
+    st.caption("美国港区及 PNCT 官方公告每日 10:00（美东）同步 · 页面每 15 分钟检查数据库 · 采集时间与官方观测时间分别记录")
     manual=auth.is_admin(user) and st.button("补采今日公告及港区数据",disabled=now.hour<10)
     if manual:
         with st.spinner("补采今日数据"):
