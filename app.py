@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-27" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-28" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     try:
         reload(auth)
     except ImportError:
@@ -296,6 +296,46 @@ if module == hou_visits:
         reload(houston_evp)
     houston_evp.show_visits(is_admin(user))
     st.stop()
+def pending_numbers(rows):
+    arrival = pd.to_datetime(rows["ATA日期"], format="mixed", errors="coerce", utc=True)
+    empty = rows["实际送仓时间"].fillna("").astype(str).str.strip().str.lower().isin(["", "nat", "none", "nan", "null", "-"])
+    pending = rows.loc[arrival.le(pd.Timestamp.now(tz="UTC")) & empty].copy()
+    country = pending["目的仓国家"].fillna("").astype(str).str.strip()
+    area = pending["目的仓物流区域"].fillna("").astype(str).str.strip()
+    pending["区域"] = (country.replace("", "国家未填写") + " · " + area.replace("", "区域未填写")).where(
+        ~country.map(is_us_country), area.map(region))
+    pending["箱号"] = pending["箱号"].fillna("").astype(str).str.upper().str.replace(r"\s+", "", regex=True)
+    return pending[["区域", "箱号"]]
+
+
+if module == "已到港未送达海柜导出":
+    from datetime import datetime as export_clock
+    from zoneinfo import ZoneInfo
+    st.title(module)
+    st.caption("按目的仓区域筛选全部历史记录。已有 ATA 且未登记实际送仓时间，包含已提柜在途海柜。")
+    with db_connect(DB) as conn:
+        rows = read_sql('SELECT "ATA日期","实际送仓时间","目的仓国家","目的仓物流区域","箱号" FROM containers', conn)
+    pending = pending_numbers(rows)
+    options = ["洛杉矶 LA/LB", "新泽西 NJ", "休斯顿 HOU", "萨凡纳 SAV", "芝加哥 CHI", "亚特兰大 ATL"]
+    options += sorted(set(pending["区域"]) - set(options))
+    chosen = st.multiselect("目的仓区域（可多选，留空为全球全部）", options)
+    if chosen:
+        pending = pending.loc[pending["区域"].isin(chosen)]
+    valid = pending["箱号"].str.fullmatch("[A-Z0-9][A-Z0-9-]*", na=False) & ~pending["箱号"].isin(["NAN", "NULL", "NONE", "NAT"])
+    if (~valid).any():
+        st.warning(f"{(~valid).sum()} 条记录缺少箱号或格式异常，已跳过。")
+    numbers = pending.loc[valid, ["箱号"]].drop_duplicates().sort_values("箱号")
+    st.metric("去重后海柜数", len(numbers))
+    if numbers.empty:
+        st.info("当前范围没有可导出的海柜号码。")
+    else:
+        stamp = export_clock.now(ZoneInfo("America/New_York")).strftime("%m%d%Y_%H%M")
+        st.download_button("下载海柜号码 CSV", numbers.to_csv(index=False, header=False, lineterminator="\r\n").encode("ascii"),
+                           file_name=f"vevr_available_{stamp}.csv", mime="text/csv")
+        st.caption("每行一个箱号，无表头。文件名使用清单生成时的美国东部时间。")
+        st.dataframe(numbers, hide_index=True, use_container_width=True)
+    st.stop()
+
 if module == "海柜释放及可提状态监控中心":
     st.title(module)
     port_choice = st.radio("监控港口", ["休斯顿港 · HOU", "萨凡纳港 · SAV"], horizontal=True, key="yard_port")
