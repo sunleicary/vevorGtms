@@ -45,7 +45,9 @@ def sync():
     snapshots(records)
     batch=due[:50]
     api.request_units(batch,api.token(creds))
-    snapshots(api.cached(batch)[1])
+    saved=api.cached(batch)[1]
+    snapshots(saved)
+    print('明确可提判断',sum(api.describe(row or {}) in ('可提','不可提') for row,_ in saved.values()))
     print(f"已更新 {len(batch)}，剩余 {len(due)-len(batch)}")
 
 

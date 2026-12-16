@@ -17,7 +17,7 @@ from global_overview import show_global_overview, is_us_country
 from theme import apply_theme
 import auth
 # Streamlit may retain imported modules across source updates.
-if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-26" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
+if getattr(auth, "MENU_SCHEMA_VERSION", None) != "3.2.0-27" or getattr(auth, "PORTAL_UI_VERSION", None) != 3:
     try:
         reload(auth)
     except ImportError:
@@ -168,9 +168,11 @@ with st.sidebar:
     hou_page = "休斯顿港口海柜查询"
     schedule_page = "萨凡纳船舶到港计划"
     hou_visits = "休斯顿港口船舶访问计划"
-    requested_port = {"hou-yard":"海柜释放及可提状态监控中心", "congestion": "美国码头拥堵监控", "hou-visits": hou_visits, "sav-week": gpa_page, "sav-schedule": schedule_page, "sav": gpa_page, "hou": hou_page}.get(st.query_params.get("port"))
+    requested_port = {"tasks":"定时任务管理中心","hou-yard":"海柜释放及可提状态监控中心", "congestion": "美国码头拥堵监控", "hou-visits": hou_visits, "sav-week": gpa_page, "sav-schedule": schedule_page, "sav": gpa_page, "hou": hou_page}.get(st.query_params.get("port"))
     if requested_port and requested_port in allowed_modules:
         st.session_state["gtms_active_module"] = requested_port
+    elif requested_port == "定时任务管理中心":
+        st.warning("仅系统管理员可访问定时任务管理中心。")
     elif requested_port == "海柜释放及可提状态监控中心":
         st.warning("当前角色未获「海柜释放及可提状态监控中心」权限，请管理员在角色管理 → 全球港后数据中心中核对授权。")
     elif requested_port in (schedule_page, hou_visits):
@@ -214,7 +216,7 @@ with st.sidebar:
                     use_container_width=True,
                     type="primary" if active else "secondary",
                 ):
-                    if st.query_params.get("port") in ("sav", "hou", "sav-schedule", "sav-week", "hou-visits", "congestion", "hou-yard"):
+                    if st.query_params.get("port") in ("tasks", "sav", "hou", "sav-schedule", "sav-week", "hou-visits", "congestion", "hou-yard"):
                         del st.query_params["port"]
                     st.session_state["gtms_active_module"] = item
                     st.rerun()
@@ -457,6 +459,11 @@ if page in planned_modules:
 
 if page == "港前港后拖车供应商管理":
     show_drayage_suppliers(user)
+    st.stop()
+
+if page == "定时任务管理中心":
+    from task_center import show as show_tasks
+    show_tasks(user)
     st.stop()
 
 if page == "数据库连接状态":

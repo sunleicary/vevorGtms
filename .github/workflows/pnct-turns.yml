@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m pip install 'psycopg[binary,pool]>=3.2,<4' 'lxml>=5' 'pandas>=2.2'
-      - run: python3 pnct_turns.py
+      - run: python3 task_center.py pnct-turns
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PIERTRUCKER_USERNAME: ${{ secrets.PIERTRUCKER_USERNAME }}
