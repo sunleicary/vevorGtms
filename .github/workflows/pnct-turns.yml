@@ -1,7 +1,7 @@
-name: PNCT truck turns every two hours
+name: PNCT truck turns every four hours
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '0 */4 * * *'
       timezone: America/New_York
   workflow_dispatch:
   push:
