@@ -296,10 +296,23 @@ if module == hou_visits:
         reload(houston_evp)
     houston_evp.show_visits(is_admin(user))
     st.stop()
-def pending_numbers(rows):
+def arrived_undelivered(rows):
     arrival = pd.to_datetime(rows["ATA日期"], format="mixed", errors="coerce", utc=True)
     empty = rows["实际送仓时间"].fillna("").astype(str).str.strip().str.lower().isin(["", "nat", "none", "nan", "null", "-"])
-    pending = rows.loc[arrival.le(pd.Timestamp.now(tz="UTC")) & empty].copy()
+    return rows.loc[arrival.le(pd.Timestamp.now(tz="UTC")) & empty].copy()
+
+
+def delivery_backlog(rows, name, non_us):
+    if name is not None:
+        area = rows["目的仓国家"].fillna("").astype(str).str.strip().replace("", "国家未填写") if non_us else rows["区域"]
+        rows = rows.loc[area.eq(name)]
+    result = arrived_undelivered(rows).sort_values("ATA日期_dt", kind="stable")
+    result["送柜进度"] = result["进口实际提箱时间_dt"].notna().map({True: "已提未送仓", False: "暂无提柜记录"})
+    return result
+
+
+def pending_numbers(rows):
+    pending = arrived_undelivered(rows)
     country = pending["目的仓国家"].fillna("").astype(str).str.strip()
     area = pending["目的仓物流区域"].fillna("").astype(str).str.strip()
     pending["区域"] = (country.replace("", "国家未填写") + " · " + area.replace("", "区域未填写")).where(
@@ -1077,6 +1090,19 @@ elif page == "运营总览":
                 with st.container(border=True, key=f"overview_inline_detail_{i}_render_todo_detail"):
                     render_todo_detail()
             st.caption("各类待办可能重叠；缺少节点记录需核实。")
+            backlog = delivery_backlog(scope, name, non_us_workbench)
+            place = name or ("非美国全部国家" if non_us_workbench else "全美")
+            st.markdown(f"#### 03 · 已到港未送仓货柜 · {place} · {len(backlog):,} 柜")
+            if backlog.empty:
+                st.info("当前区域没有已到港未送仓的货柜。")
+            else:
+                in_transit = int(backlog["进口实际提箱时间_dt"].notna().sum())
+                st.caption(f"暂无提柜记录 {len(backlog)-in_transit:,} 柜 ｜ 已提未送仓 {in_transit:,} 柜 ｜ 含跨月记录，不受上方 ETA 日期限制，按实际到港时间从早到晚排列。")
+                fields = ["箱号", "送柜进度", "ATA日期", "LFD", "进口实际提箱时间", "预计送仓时间",
+                          "目的仓", "港后拖车行", "目的仓国家", "目的仓物流区域", "排柜单号",
+                          "船公司", "实际船名", "实际航次", "ETA日期", "目的港/站卸柜日期", "实际还柜日期"]
+                st.dataframe(backlog[[field for field in fields if field in backlog]],
+                             hide_index=True, use_container_width=True, height=min(480, 42 + 35 * len(backlog)))
             selected_metric = st.session_state.get(selected_metric_key)
             if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
                 detail_label, detail_mask = metric_masks[selected_metric]
