@@ -87,7 +87,6 @@ def load(path):
         conn.execute('CREATE UNIQUE INDEX idx_order_no ON containers("排柜单号")')
         conn.execute('CREATE INDEX idx_container_no ON containers("箱号")')
         conn.execute('CREATE INDEX idx_region ON containers("目的仓物流区域")')
-        record_import(target, target.execute("SELECT COUNT(*) FROM containers").fetchone()[0])
         conn.commit()
         if not count:
             raise ValueError("未发现有效货柜记录，请检查源文件格式及字段")
@@ -139,6 +138,7 @@ def replace_container_table(temp_db, columns):
         target.execute('CREATE UNIQUE INDEX idx_order_no ON containers("排柜单号")')
         target.execute('CREATE INDEX idx_container_no ON containers("箱号")')
         target.execute('CREATE INDEX idx_region ON containers("目的仓物流区域")')
+        record_import(target, target.execute("SELECT COUNT(*) FROM containers").fetchone()[0])
 
 
 if __name__ == "__main__":
