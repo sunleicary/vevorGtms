@@ -1,7 +1,7 @@
-name: PNCT truck turns every 48 hours
+name: PNCT truck turns every 72 hours
 on:
   schedule:
-    - cron: '0 5 * * *' # Daily UTC check; task_center gates collection every 48 hours
+    - cron: '0 5 * * *' # Daily UTC check; task_center gates collection every 72 hours
   workflow_dispatch:
 permissions:
   contents: read

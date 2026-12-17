@@ -149,7 +149,7 @@ def collect(connect,email=None,password=None,run_key=None):
 def panel(st,connect,admin):
     import pandas as pd
     st.markdown('#### PNCT 卡车周转时间 · [PierTrucker](https://piertrucker.com/Place/NJPNCT)')
-    st.caption('每 48 小时自动同步一次（美东冬令时 00:00、夏令时 01:00），重复样本不重复计入。')
+    st.caption('每 72 小时自动同步一次（美东冬令时 00:00、夏令时 01:00），重复样本不重复计入。')
     if admin and st.button('立即同步 PNCT 周转记录'):
         def secret(k):
             try:

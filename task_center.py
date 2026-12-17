@@ -10,7 +10,7 @@ ROOT = 'https://github.com/sunleicary/vevorGtms/actions/'
 # name, script, timezone, default first hour, minute, supported intervals
 JOBS = {
     'port-morning': ('美国港区周转及 PNCT 公告','port_morning.py',ET,10,0,(24,)),
-    'pnct-turns': ('PNCT 卡车周转','pnct_turns.py',UTC,5,0,(48,)),
+    'pnct-turns': ('PNCT 卡车周转','pnct_turns.py',UTC,5,0,(72,)),
     'hou-sync': ('休斯顿综合运营','hou_ops.py',UTC,0,7,(4,8,12,24)),
     'hou-yard': ('休斯顿海柜释放','hou_yard.py',UTC,0,0,(8,24)),
     'sav-yard': ('萨凡纳海柜释放检查','savannah_release_monitor.py',UTC,0,17,(1,2,4,8,12,24)),
@@ -48,7 +48,7 @@ def eligible(key,event,instant,enabled,hours):
     if event!='schedule':
         return True
     if key == "pnct-turns":
-        return enabled and slot(key,instant,24)==slot(key,instant,48)
+        return enabled and slot(key,instant,24)==slot(key,instant,JOBS[key][-1][0])
     return enabled and slot(key,instant,JOBS[key][-1][0])==slot(key,instant,hours)
 
 
