@@ -28,7 +28,7 @@ def _lfd_detail(scope, labels, dimension, status):
 
 
 # Total, overdue, today, tomorrow, days 2–3, missing LFD.
-LFD_COLORS = ["#1856AB", "#B41D42", "#B54708", "#6941B7", "#007568", "#526079"]
+
 
 
 # Highlight, tinted edge and ink for each translucent tile.
@@ -40,6 +40,9 @@ LFD_GLASS = [
     ("#6AFFD6", "#20C2AC", "#004D49"),
     ("#C6D9F5", "#8B9FC4", "#2C405F"),
 ]
+
+
+LFD_COLORS = [edge for _, edge, _ in LFD_GLASS]
 
 
 def _lfd_cards(scope, labels, dimension, suffix):
@@ -62,9 +65,9 @@ def _lfd_cards(scope, labels, dimension, suffix):
             min-height: 108px; border-radius: 23px !important;
             border: 1px solid #ffffffbf !important;
             background:
-                radial-gradient(ellipse at 15% 0%, #ffffffd9, transparent 54%),
-                radial-gradient(ellipse at 92% 110%, {edge}99, transparent 66%),
-                linear-gradient(135deg, {glow}85, {edge}45 60%, {glow}77),
+                radial-gradient(ellipse at 15% 0%, #ffffffbc, transparent 50%),
+                radial-gradient(ellipse at 92% 110%, {edge}ac, transparent 68%),
+                linear-gradient(135deg, {glow}9c, {edge}60 60%, {glow}90),
                 #ffffffb8 !important;
             -webkit-backdrop-filter: blur(16px) saturate(145%);
             backdrop-filter: blur(16px) saturate(145%);
@@ -192,7 +195,7 @@ def show_intelligent_lfd(df, non_us=False):
         st.markdown("#### "+dimension_label+"LFD风险分布")
         chart_data=summary[labels[:4]].rename_axis(dimension).reset_index().melt(id_vars=dimension,var_name="风险",value_name="柜量")
         bars=alt.Chart(chart_data).mark_bar().encode(x=alt.X(dimension+":N",title=dimension_label),y=alt.Y("柜量:Q",stack="zero"),color=alt.Color("风险:N",scale=alt.Scale(domain=labels[:4],range=LFD_COLORS[1:5])),tooltip=[dimension,"风险","柜量"])
-        numbers=bars.mark_text(dy=-2,color="white").encode(y=alt.Y("柜量:Q",stack="center"),text=alt.Text("柜量:Q",format="d")).transform_filter(alt.datum["柜量"]>0)
+        numbers=bars.mark_text(dy=-2,fontWeight="bold").encode(color=alt.value("#101827"),y=alt.Y("柜量:Q",stack="center"),text=alt.Text("柜量:Q",format="d")).transform_filter(alt.datum["柜量"]>0)
         st.altair_chart(bars+numbers,use_container_width=True)
     with right:
         st.markdown("#### 未来7天LFD到期趋势")
