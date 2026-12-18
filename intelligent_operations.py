@@ -35,13 +35,12 @@ def show_intelligent_lfd(df, non_us=False):
     if "LFD" not in x or "进口实际提箱时间" not in x:
         st.error("缺少LFD或实际提箱字段，无法诊断。")
         return
-    if not non_us:
-        names = x["港后拖车行"].fillna("").astype(str).str.strip()
-        x = x.loc[~names.str.contains(r"测试|(?i:\btest\b)", regex=True)].copy()
-        x[dimension] = x[dimension].fillna("未填写").astype(str)
-        x["港后拖车行"] = names.loc[x.index].replace(
-            r"(?i)^(nan|none|null)?$", "未分配/未记录", regex=True)
-        directory = x[[dimension, "港后拖车行"]].drop_duplicates()
+    names = x["港后拖车行"].fillna("").astype(str).str.strip()
+    x = x.loc[~names.str.contains(r"测试|(?i:\btest\b)", regex=True)].copy()
+    x[dimension] = x[dimension].fillna("未填写").astype(str)
+    x["港后拖车行"] = names.loc[x.index].replace(
+        r"(?i)^(nan|none|null)?$", "未分配/未记录", regex=True)
+    directory = x[[dimension, "港后拖车行"]].drop_duplicates()
     lfd = parsed("LFD")
     completed = pd.concat([parsed(c).notna() for c in ["进口实际提箱时间","实际送仓时间","实际到海外仓日期","实际还柜日期"]],axis=1).any(axis=1)
     x = x.loc[~completed].copy()
@@ -61,7 +60,7 @@ def show_intelligent_lfd(df, non_us=False):
     x.loc[days.eq(1).fillna(False),"预警"] = labels[2]
     x.loc[days.between(2,3).fillna(False),"预警"] = labels[3]
     regions = [] if non_us else ["新泽西 NJ","萨凡纳 SAV","洛杉矶 LA/LB","休斯顿 HOU","芝加哥 CHI","亚特兰大 ATL"]
-    regions += sorted(set(x[dimension] if non_us else directory[dimension])-set(regions))
+    regions += sorted(set(directory[dimension])-set(regions))
     with filter_col.popover("筛选条件", use_container_width=True):
         a = b = c = st.container()
         suffix = "_non_us" if non_us else "_us"
@@ -74,16 +73,13 @@ def show_intelligent_lfd(df, non_us=False):
             return
         eta = parsed("ETA日期").fillna(parsed("目的港预计卸柜时间")).fillna(parsed("ETA（计算）"))
         in_range = eta.between(*map(pd.Timestamp, period))
-        if non_us:
-            supplier = b.selectbox("港后拖车商", ["全部"] + sorted(scope["港后拖车行"].unique()), key="int_lfd_supplier_v2"+suffix)
-        else:
-            vendors_here = directory if region == "全部" else directory.loc[directory[dimension].eq(region)]
-            options = sorted(vendors_here["港后拖车行"].unique())
-            counts = scope.loc[in_range, "港后拖车行"].value_counts()
-            supplier = b.selectbox("港后拖车商", ["全部"] + options,
-                format_func=lambda v: "全部供应商" if v == "全部" else f"{v}（{counts.get(v, 0):,}）",
-                key="int_lfd_supplier_v3_us_" + region)
-            st.caption("列出所选区域全部历史业务供应商，括号内为当前 ETA 范围内已卸柜待提记录数。")
+        vendors_here = directory if region == "全部" else directory.loc[directory[dimension].eq(region)]
+        options = sorted(vendors_here["港后拖车行"].unique())
+        counts = scope.loc[in_range, "港后拖车行"].value_counts()
+        supplier = b.selectbox("港后拖车商", ["全部"] + options,
+            format_func=lambda v: "全部供应商" if v == "全部" else f"{v}（{counts.get(v, 0):,}）",
+            key="int_lfd_supplier_v3" + suffix + "_" + region)
+        st.caption(f"列出所选{dimension_label}全部历史业务供应商，括号内为当前 ETA 范围内已卸柜待提记录数。")
         if supplier != "全部":
             scope = scope.loc[scope["港后拖车行"].eq(supplier)]
         missing_eta = int(eta.loc[scope.index].isna().sum())
@@ -95,8 +91,8 @@ def show_intelligent_lfd(df, non_us=False):
     for col,label in zip(st.columns(6),["已卸柜未提柜"]+labels):
         count = len(scope) if label=="已卸柜未提柜" else int(scope["预警"].eq(label).sum())
         col.metric(label,f"{count:,}")
-    if not non_us and supplier != "全部" and scope.empty:
-        st.info(f"{supplier} 在所选区域有业务记录，当前 ETA 范围内无已卸柜待提柜记录。")
+    if supplier != "全部" and scope.empty:
+        st.info(f"{supplier} 在所选{dimension_label}有业务记录，当前 ETA 范围内无已卸柜待提柜记录。")
         return
     risk = scope[scope["预警"].isin(labels)]
     summary = pd.crosstab(risk[dimension],risk["预警"]).reindex(index=regions if region=="全部" else [region],columns=labels,fill_value=0)
