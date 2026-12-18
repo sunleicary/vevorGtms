@@ -96,8 +96,6 @@ def grid(data, key="default", height=450):
     columns = ["排柜单号", "箱号", "柜号显示", "区域", "目的仓", "船公司", "实际船名", "实际航次",
                "ETA日期", "ATA日期", "港后拖车行", "LFD", "进口实际提箱时间", "预计还柜时间",
                "实际送仓时间", "实际还柜日期", "风险"]
-    if str(key).startswith("metric_detail_") and key.rsplit("_", 1)[-1] in ("9", "10"):
-        columns[3:3] = ["目的仓国家", "目的港/站卸柜日期", "海关进口查验", "进口查验日期", "清关完成时间", "DO发送日期"]
     # Some pages pass raw database rows without the derived display column.
     # Build it locally so every report can reuse this detail table safely.
     data = data.copy()
@@ -986,7 +984,7 @@ elif page == "运营总览":
                         col.button(label + "\n\n待补数据", disabled=True, key=f"missing_{i}_{metric_idx}", use_container_width=True)
                         continue
                     count = int(mask.sum())
-                    tone = {9: "warning", 10: "warning", 3: "critical", 7: "warning", 8: "warning", 4: "success", 5: "success", 6: "success"}.get(metric_idx, "normal")
+                    tone = {9: "critical", 10: "warning", 3: "critical", 7: "warning", 8: "warning", 4: "success", 5: "success", 6: "success"}.get(metric_idx, "normal")
                     with col:
                         if st.button(f"{label}\n\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}_{tone}",
                                      help=f"点击查看「{label}」的 {count:,} 条货柜记录",
@@ -1128,12 +1126,18 @@ elif page == "运营总览":
                 detail_rows = z.loc[detail_mask].copy()
                 def render_metric_detail():
                     header_col, close_col = st.columns([5, 1])
-                    header_col.markdown(f"#### 📋 {detail_label} · {len(detail_rows):,} 柜")
+                    unit = "条" if selected_metric in (9, 10) else "柜"
+                    header_col.markdown(f"#### 📋 {detail_label} · {len(detail_rows):,} {unit}")
                     if close_col.button("收起明细", key=f"overview_metric_close_{i}"):
                         st.session_state[selected_metric_key] = None
                         st.rerun()
                     st.caption("明细受当前区域、拖车商及 ETA 范围筛选影响；缺少提柜记录不代表确认未提柜。")
-                    grid(detail_rows, key=f"metric_detail_{i}_{selected_metric}", height=280)
+                    if non_us_workbench and selected_metric in (9, 10):
+                        from non_us_clearance import clearance_detail
+                        st.caption(f"共 {len(detail_rows)} 条排柜记录，涉及 {detail_rows['箱号'].nunique()} 个不同箱号。排除无箱号和已送仓记录。等待天数自卸柜日起算，查验等待天数自查验开始日起算。")
+                        st.dataframe(clearance_detail(detail_rows, today, selected_metric == 9), hide_index=True, use_container_width=True, height=340)
+                    else:
+                        grid(detail_rows, key=f"metric_detail_{i}_{selected_metric}", height=280)
                 with st.container(border=True, key=f"overview_inline_detail_{i}_render_metric_detail"):
                     render_metric_detail()
 
@@ -1291,5 +1295,3 @@ else:
         finally:
             os.unlink(path)
     st.write("数据库记录数", len(df))
-
-
