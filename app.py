@@ -966,15 +966,13 @@ elif page == "运营总览":
                 ("LFD三天内", z["风险"].eq("LFD 3天内")),
                 ("到港/站未记录提柜", arrived & ~picked),
             ]
-            missing_clearance = []
-            if non_us_workbench:
-                from non_us_clearance import clearance_masks
-                masks, missing_clearance = clearance_masks(z, discharged)
-                metric_masks.extend(zip(("查验待放行", "卸柜待清关"), masks))
+            from non_us_clearance import clearance_masks
+            masks, missing_clearance = clearance_masks(z, discharged)
+            metric_masks.extend(zip(("查验待放行", "卸柜待清关"), masks))
             selected_metric_key = f"overview_selected_metric_{module}_{i}"
-            st.markdown("#### 01 · 港后运营总览" if non_us_workbench else "#### 01 · 货柜运营总览")
+            st.markdown("#### 01 · 港后运营总览")
             st.caption("颜色说明：🔴 超期/紧急风险 · 🟠 预警/待核实 · 🔵 正常运营/今日执行 · 🟢 已完成节点 · 灰色 无待办或无记录")
-            metric_order = [0, 1, 2, 9, 10, 4, 5, 6, 3, 7, 8] if non_us_workbench else list(range(len(metric_masks)))
+            metric_order = [0, 1, 2, 9, 10, 4, 5, 6, 3, 7, 8]
             if missing_clearance:
                 st.warning("部分状态待补数据。请核对台账表头并重新导入：" + "、".join(missing_clearance))
             def render_overview_cards(indices):
@@ -993,24 +991,21 @@ elif page == "运营总览":
                             st.session_state[selected_metric_key] = (
                                 None if st.session_state.get(selected_metric_key) == metric_idx else metric_idx
                             )
-            if non_us_workbench:
-                st.markdown("""
-                <style>
-                .st-key-nonus_metric_row [data-testid="stHorizontalBlock"] {
-                    flex-wrap: nowrap !important;
-                    overflow-x: auto;
-                    gap: 8px !important;
-                    padding-bottom: 4px;
-                }
-                .st-key-nonus_metric_row [data-testid="stHorizontalBlock"] > div {
-                    flex: 1 0 126px !important;
-                    min-width: 126px !important;
-                }
-                </style>
-                """, unsafe_allow_html=True)
-                with st.container(key="nonus_metric_row"):
-                    render_overview_cards(metric_order)
-            else:
+            st.markdown("""
+            <style>
+            .st-key-port_metric_row [data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+                overflow-x: auto;
+                gap: 8px !important;
+                padding-bottom: 4px;
+            }
+            .st-key-port_metric_row [data-testid="stHorizontalBlock"] > div {
+                flex: 1 0 126px !important;
+                min-width: 126px !important;
+            }
+            </style>
+            """, unsafe_allow_html=True)
+            with st.container(key="port_metric_row"):
                 render_overview_cards(metric_order)
             st.markdown("#### 02 · 我的待办")
             import operations_cockpit
@@ -1149,7 +1144,7 @@ elif page == "运营总览":
                         st.session_state[selected_metric_key] = None
                         st.rerun()
                     st.caption("明细受当前区域、拖车商及 ETA 范围筛选影响；缺少提柜记录不代表确认未提柜。")
-                    if non_us_workbench and selected_metric in (9, 10):
+                    if selected_metric in (9, 10):
                         from non_us_clearance import clearance_detail
                         st.caption(f"共 {len(detail_rows)} 条排柜记录，涉及 {detail_rows['箱号'].nunique()} 个不同箱号。排除无箱号和已送仓记录。等待天数自卸柜日起算，查验等待天数自查验开始日起算。")
                         st.dataframe(clearance_detail(detail_rows, today, selected_metric == 9), hide_index=True, use_container_width=True, height=340)
