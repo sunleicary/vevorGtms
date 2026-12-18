@@ -18,23 +18,26 @@ def clean(series):
 
 def clearance_masks(frame, discharged, non_us=False):
     common = ["箱号", "目的港/站卸柜日期", "实际送仓时间", "清关完成时间", "进口查验类型"]
-    exam_keys = ["进口查验完成日期", "DO发送时间"]
+    exam_keys = ["进口查验类型", "进口查验完成日期"]
     normal_keys = ["是否进口查验", "进口查验开始日期"]
-    required = common + ([] if non_us else exam_keys) + normal_keys
+    required = list(dict.fromkeys(common + exam_keys + normal_keys))
     missing = [k for k in required if k not in frame
-               or (len(frame) and frame[k].isna().all() and not (non_us and k == "进口查验类型"))]
-    exam = clean(frame["进口查验类型"]).ne("") if non_us and "进口查验类型" in frame else None
+               or (len(frame) and frame[k].isna().all() and k not in exam_keys)]
+    # A populated type and an empty completion date define pending inspection.
+    exam = None
+    if all(k in frame for k in exam_keys):
+        exam = clean(frame["进口查验类型"]).ne("") & clean(frame["进口查验完成日期"]).eq("")
     if any(k in missing for k in common):
         return (exam, None), missing
     pending = (discharged & clean(frame["箱号"]).ne("") &
                clean(frame["实际送仓时间"]).eq("") & clean(frame["清关完成时间"]).eq(""))
     inspection = clean(frame["进口查验类型"]).ne("") if non_us else clean(frame["进口查验类型"]).isin(["开箱查验", "扫描查验"])
     normal = None
-    if not non_us and not any(k in missing for k in exam_keys):
-        exam = pending & inspection & clean(frame["进口查验完成日期"]).eq("") & clean(frame["DO发送时间"]).eq("")
     if not any(k in missing for k in normal_keys):
         normal = (pending & ~inspection & clean(frame["进口查验开始日期"]).eq("") &
                   ~clean(frame["是否进口查验"]).str.upper().isin(["Y", "YES", "是", "1", "TRUE"]))
+        if exam is not None:
+            normal &= ~exam
     return (exam, normal), missing
 
 
