@@ -31,6 +31,17 @@ def _lfd_detail(scope, labels, dimension, status):
 LFD_COLORS = ["#1856AB", "#B41D42", "#B54708", "#6941B7", "#007568", "#526079"]
 
 
+# Highlight, tinted edge and ink for each translucent tile.
+LFD_GLASS = [
+    ("#70E2FF", "#4587FF", "#103E81"),
+    ("#FF9DAD", "#FF507C", "#821536"),
+    ("#FFDB70", "#FF9143", "#793100"),
+    ("#E5A6FF", "#9268FF", "#482186"),
+    ("#6AFFD6", "#20C2AC", "#004D49"),
+    ("#C6D9F5", "#8B9FC4", "#2C405F"),
+]
+
+
 def _lfd_cards(scope, labels, dimension, suffix):
     key = "lfd_open" + suffix
     titles = ["已卸柜未提柜"] + labels
@@ -44,16 +55,37 @@ def _lfd_cards(scope, labels, dimension, suffix):
         widget = f"lfd_tile{suffix}_{i}"
         color = LFD_COLORS[i] if count else "#64748B"
         active = selected == title and count > 0
-        shadow = "inset 0 0 0 3px white, 0 0 0 2px " + color if active else "0 2px 5px #0f172a18"
+        glow, edge, ink = LFD_GLASS[i if count else -1]
+        ring = f"0 0 0 2px {color}99" if active else "0 0 0 1px #ffffff66"
         css.append(f"""
         .st-key-{widget} button {{
-            min-height: 98px; border: 1px solid {color} !important;
-            border-radius: 12px; background: {color} !important; color: white !important;
-            box-shadow: {shadow}; transition: filter .15s ease;
+            min-height: 108px; border-radius: 23px !important;
+            border: 1px solid #ffffffbf !important;
+            background:
+                radial-gradient(ellipse at 15% 0%, #ffffffd9, transparent 54%),
+                radial-gradient(ellipse at 92% 110%, {edge}99, transparent 66%),
+                linear-gradient(135deg, {glow}85, {edge}45 60%, {glow}77),
+                #ffffffb8 !important;
+            -webkit-backdrop-filter: blur(16px) saturate(145%);
+            backdrop-filter: blur(16px) saturate(145%);
+            box-shadow: inset 0 2px 2px #ffffffcc, inset 0 -2px 5px {color}13,
+                        {ring}, 0 5px 13px -5px {color}44 !important;
+            transition: transform .18s ease, filter .18s ease;
         }}
-        .st-key-{widget} button:not(:disabled):hover {{filter:brightness(.91);}}
-        .st-key-{widget} button p {{margin:0; font-size:14px; font-weight:600; color:white !important;}}
-        .st-key-{widget} button strong {{color:white !important; display:block; font-size:28px; line-height:1.35; font-weight:700;}}
+        .st-key-{widget} button:not(:disabled):hover {{
+            transform: translateY(-2px); filter: saturate(1.2);
+        }}
+        .st-key-{widget} button:not(:disabled):active {{transform: scale(.98);}}
+        .st-key-{widget} button:focus-visible {{outline: 2px solid {color}; outline-offset: 2px;}}
+        .st-key-{widget} button:disabled {{opacity:.78; filter:saturate(.4);}}
+        .st-key-{widget} button p {{margin:0; font-size:14px; font-weight:600; color:{ink} !important;}}
+        .st-key-{widget} button strong {{
+            display:block; margin-top:3px; font-size:30px; line-height:1.2;
+            font-weight:700; font-variant-numeric:tabular-nums; color:{ink} !important;
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            .st-key-{widget} button {{transition:none; transform:none !important;}}
+        }}
         """)
         column.button(f"{title} **{count:,}**", key=widget, use_container_width=True,
                       disabled=not count, on_click=toggle, args=(title,))
