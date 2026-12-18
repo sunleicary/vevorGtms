@@ -27,10 +27,13 @@ def _lfd_detail(scope, labels, dimension, status):
     return detail[columns]
 
 
+# Total, overdue, today, tomorrow, days 2–3, missing LFD.
+LFD_COLORS = ["#1856AB", "#B41D42", "#B54708", "#6941B7", "#007568", "#526079"]
+
+
 def _lfd_cards(scope, labels, dimension, suffix):
     key = "lfd_open" + suffix
     titles = ["已卸柜未提柜"] + labels
-    colors = ["#2563eb", "#b91c1c", "#e04436", "#d97706", "#ca970d", "#64748b"]
     def toggle(label):
         st.session_state[key] = None if st.session_state.get(key) == label else label
 
@@ -39,18 +42,18 @@ def _lfd_cards(scope, labels, dimension, suffix):
     for i, (column, title) in enumerate(zip(st.columns(6), titles)):
         count = len(scope) if i == 0 else int(scope["预警"].eq(title).sum())
         widget = f"lfd_tile{suffix}_{i}"
-        color = colors[i] if count else "#94a3b8"
+        color = LFD_COLORS[i] if count else "#64748B"
         active = selected == title and count > 0
-        border = color if active else "#94a3b854"
-        shade = "18" if active else "08"
+        shadow = "inset 0 0 0 3px white, 0 0 0 2px " + color if active else "0 2px 5px #0f172a18"
         css.append(f"""
         .st-key-{widget} button {{
-            min-height: 98px; border: 1px solid {border}; border-top: 4px solid {color};
-            border-radius: 12px; background: {color}{shade}; color: inherit;
+            min-height: 98px; border: 1px solid {color} !important;
+            border-radius: 12px; background: {color} !important; color: white !important;
+            box-shadow: {shadow}; transition: filter .15s ease;
         }}
-        .st-key-{widget} button:hover {{border-color:{color}; background:{color}18;}}
-        .st-key-{widget} button p {{margin:0; font-size:14px; font-weight:500;}}
-        .st-key-{widget} button strong {{display:block; font-size:28px; line-height:1.35; font-weight:700;}}
+        .st-key-{widget} button:not(:disabled):hover {{filter:brightness(.91);}}
+        .st-key-{widget} button p {{margin:0; font-size:14px; font-weight:600; color:white !important;}}
+        .st-key-{widget} button strong {{color:white !important; display:block; font-size:28px; line-height:1.35; font-weight:700;}}
         """)
         column.button(f"{title} **{count:,}**", key=widget, use_container_width=True,
                       disabled=not count, on_click=toggle, args=(title,))
@@ -156,14 +159,19 @@ def show_intelligent_lfd(df, non_us=False):
     with left:
         st.markdown("#### "+dimension_label+"LFD风险分布")
         chart_data=summary[labels[:4]].rename_axis(dimension).reset_index().melt(id_vars=dimension,var_name="风险",value_name="柜量")
-        bars=alt.Chart(chart_data).mark_bar().encode(x=alt.X(dimension+":N",title=dimension_label),y=alt.Y("柜量:Q",stack="zero"),color=alt.Color("风险:N",scale=alt.Scale(domain=labels[:4],range=["#991b1b","#dc2626","#ea580c","#eab308"])),tooltip=[dimension,"风险","柜量"])
+        bars=alt.Chart(chart_data).mark_bar().encode(x=alt.X(dimension+":N",title=dimension_label),y=alt.Y("柜量:Q",stack="zero"),color=alt.Color("风险:N",scale=alt.Scale(domain=labels[:4],range=LFD_COLORS[1:5])),tooltip=[dimension,"风险","柜量"])
         numbers=bars.mark_text(dy=-2,color="white").encode(y=alt.Y("柜量:Q",stack="center"),text=alt.Text("柜量:Q",format="d")).transform_filter(alt.datum["柜量"]>0)
         st.altair_chart(bars+numbers,use_container_width=True)
     with right:
         st.markdown("#### 未来7天LFD到期趋势")
         trend=pd.DataFrame({"日期":[str(pd.Timestamp(today).date()+pd.Timedelta(days=i)) for i in range(7)],"柜量":[int(scope["距LFD天数"].eq(i).sum()) for i in range(7)]})
-        bars=alt.Chart(trend).mark_bar(color="#477bb5").encode(x=alt.X("日期:N",sort=None),y="柜量:Q",tooltip=["日期","柜量"])
-        st.altair_chart(bars+bars.mark_text(dy=-8).encode(text="柜量:Q"),use_container_width=True)
+        trend["时段"] = [labels[1], labels[2], labels[3], labels[3]] + ["未来4–6天"] * 3
+        base = alt.Chart(trend).encode(x=alt.X("日期:N",sort=None), y="柜量:Q")
+        bars = base.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+            color=alt.Color("时段:N", scale=alt.Scale(domain=labels[1:4]+["未来4–6天"],
+                            range=LFD_COLORS[2:5]+[LFD_COLORS[0]]), legend=None),
+            tooltip=["日期","时段","柜量"])
+        st.altair_chart(bars+base.mark_text(dy=-8).encode(text="柜量:Q"),use_container_width=True)
     st.markdown("#### 各"+dimension_label+"LFD风险明细")
     st.dataframe(summary.rename_axis(dimension).reset_index(),hide_index=True,use_container_width=True)
     export(summary.rename_axis(dimension).reset_index(),"lfd_dashboard_summary","LFD风险汇总.csv")
