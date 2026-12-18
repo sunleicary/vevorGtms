@@ -96,6 +96,8 @@ def grid(data, key="default", height=450):
     columns = ["排柜单号", "箱号", "柜号显示", "区域", "目的仓", "船公司", "实际船名", "实际航次",
                "ETA日期", "ATA日期", "港后拖车行", "LFD", "进口实际提箱时间", "预计还柜时间",
                "实际送仓时间", "实际还柜日期", "风险"]
+    if str(key).startswith("metric_detail_") and key.rsplit("_", 1)[-1] in ("9", "10"):
+        columns[3:3] = ["目的仓国家", "目的港/站卸柜日期", "海关进口查验", "进口查验日期", "清关完成时间", "DO发送日期"]
     # Some pages pass raw database rows without the derived display column.
     # Build it locally so every report can reuse this detail table safely.
     data = data.copy()
@@ -966,15 +968,25 @@ elif page == "运营总览":
                 ("LFD三天内", z["风险"].eq("LFD 3天内")),
                 ("到港/站未记录提柜", arrived & ~picked),
             ]
+            missing_clearance = []
+            if non_us_workbench:
+                from non_us_clearance import clearance_masks
+                masks, missing_clearance = clearance_masks(z, discharged)
+                metric_masks.extend(zip(("查验待放行", "卸柜待清关"), masks))
             selected_metric_key = f"overview_selected_metric_{module}_{i}"
             st.markdown("#### 01 · 货柜运营总览")
             st.caption("颜色说明：🔴 超期/紧急风险 · 🟠 预警/待核实 · 🔵 正常运营/今日执行 · 🟢 已完成节点 · 灰色 无待办或无记录")
-            metric_groups = [list(range(len(metric_masks)))]
+            metric_groups = [[0,1,2,9,10], [4,5,6,3,7,8]] if non_us_workbench else [list(range(len(metric_masks)))]
+            if missing_clearance:
+                st.warning("部分状态待补数据。请核对台账表头并重新导入：" + "、".join(missing_clearance))
             def render_overview_cards(indices):
                 for col, metric_idx in zip(st.columns(len(indices)), indices):
                     label, mask = metric_masks[metric_idx]
+                    if mask is None:
+                        col.button(label + "\n\n待补数据", disabled=True, key=f"missing_{i}_{metric_idx}", use_container_width=True)
+                        continue
                     count = int(mask.sum())
-                    tone = {3: "critical", 7: "warning", 8: "warning", 4: "success", 5: "success", 6: "success"}.get(metric_idx, "normal")
+                    tone = {9: "warning", 10: "warning", 3: "critical", 7: "warning", 8: "warning", 4: "success", 5: "success", 6: "success"}.get(metric_idx, "normal")
                     with col:
                         if st.button(f"{label}\n\n**{count:,}**", key=f"overview_metric_{i}_{metric_idx}_{tone}",
                                      help=f"点击查看「{label}」的 {count:,} 条货柜记录",
@@ -1111,7 +1123,7 @@ elif page == "运营总览":
                 st.dataframe(backlog[[field for field in fields if field in backlog]],
                              hide_index=True, use_container_width=True, height=min(480, 42 + 35 * len(backlog)))
             selected_metric = st.session_state.get(selected_metric_key)
-            if selected_metric is not None and 0 <= selected_metric < len(metric_masks):
+            if selected_metric is not None and 0 <= selected_metric < len(metric_masks) and metric_masks[selected_metric][1] is not None:
                 detail_label, detail_mask = metric_masks[selected_metric]
                 detail_rows = z.loc[detail_mask].copy()
                 def render_metric_detail():
