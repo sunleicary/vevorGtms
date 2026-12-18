@@ -15,19 +15,22 @@ def clean(series):
         ["-", "--", "/", "nan", "None", "NULL", "NaT", "N/A"], "")
 
 
-def clearance_masks(frame, discharged):
+def clearance_masks(frame, discharged, non_us=False):
     common = ["箱号", "目的港/站卸柜日期", "实际送仓时间", "清关完成时间", "进口查验类型"]
     exam_keys = ["进口查验完成日期", "DO发送时间"]
     normal_keys = ["是否进口查验", "进口查验开始日期"]
-    missing = [k for k in common + exam_keys + normal_keys if k not in frame
-               or (len(frame) and frame[k].isna().all())]
+    required = common + ([] if non_us else exam_keys) + normal_keys
+    missing = [k for k in required if k not in frame
+               or (len(frame) and frame[k].isna().all() and not (non_us and k == "进口查验类型"))]
+    # Non-US inspection status is defined only by the presence of an inspection type.
+    exam = (clean(frame["进口查验类型"]).ne("") if "进口查验类型" in frame else None) if non_us else None
     if any(k in missing for k in common):
-        return (None, None), missing
+        return (exam, None), missing
     pending = (discharged & clean(frame["箱号"]).ne("") &
                clean(frame["实际送仓时间"]).eq("") & clean(frame["清关完成时间"]).eq(""))
-    inspection = clean(frame["进口查验类型"]).isin(["开箱查验", "扫描查验"])
-    exam = normal = None
-    if not any(k in missing for k in exam_keys):
+    inspection = exam if non_us else clean(frame["进口查验类型"]).isin(["开箱查验", "扫描查验"])
+    normal = None
+    if not non_us and not any(k in missing for k in exam_keys):
         exam = pending & inspection & clean(frame["进口查验完成日期"]).eq("") & clean(frame["DO发送时间"]).eq("")
     if not any(k in missing for k in normal_keys):
         normal = (pending & ~inspection & clean(frame["进口查验开始日期"]).eq("") &
@@ -35,10 +38,11 @@ def clearance_masks(frame, discharged):
     return (exam, normal), missing
 
 
-def clearance_detail(rows, today, exam):
+def clearance_detail(rows, today, exam, non_us=False):
     out = rows.copy()
     def dates(key):
-        return pd.to_datetime(out[key], errors="coerce", format="mixed").dt.normalize()
+        values = out[key] if key in out else pd.Series(pd.NaT, index=out.index, dtype="datetime64[ns]")
+        return pd.to_datetime(values, errors="coerce", format="mixed").dt.normalize()
     out["卸柜后等待天数"] = (today - dates("目的港/站卸柜日期")).dt.days
     out["LFD剩余天数"] = (dates("LFD") - today).dt.days.astype("Int64")
     fields = ["排柜单号","箱号","目的仓国家","目的仓","卸柜后等待天数","LFD","LFD剩余天数"]
@@ -50,6 +54,10 @@ def clearance_detail(rows, today, exam):
             out["进口查验开始日期"] = ""
         out["查验等待天数"] = (today - dates("进口查验开始日期")).dt.days.astype("Int64")
         fields += ["查验阶段","查验等待天数"]
+        if non_us and "进口查验完成日期" in out:
+            completed = clean(out["进口查验完成日期"]).ne("")
+            out.loc[completed, "查验阶段"] = "已记录查验完成"
+            out.loc[completed, "查验等待天数"] = (dates("进口查验完成日期") - dates("进口查验开始日期")).dt.days.astype("Int64")
     fields += ["进口查验类型","是否进口查验","进口查验跟进状态","进口查验开始日期","进口查验完成日期",
                "清关完成时间","DO发送时间","清关行","港后拖车行","卸货港","船公司","ETA日期","ATA日期",
                "目的港/站卸柜日期","进口实际提箱时间","实际送仓时间"]
