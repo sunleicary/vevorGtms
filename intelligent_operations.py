@@ -52,7 +52,7 @@ def _lfd_cards(scope, labels, dimension, suffix):
         .st-key-{widget} button p {{margin:0; font-size:14px; font-weight:500;}}
         .st-key-{widget} button strong {{display:block; font-size:28px; line-height:1.35; font-weight:700;}}
         """)
-        column.button(f"{title}\\n\\n**{count:,}**", key=widget, use_container_width=True,
+        column.button(f"{title} **{count:,}**", key=widget, use_container_width=True,
                       disabled=not count, on_click=toggle, args=(title,))
     st.markdown("<style>" + "".join(css) + "</style>", unsafe_allow_html=True)
     if selected not in titles:
