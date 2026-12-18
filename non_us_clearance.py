@@ -20,16 +20,10 @@ def clearance_masks(frame, discharged, non_us=False):
     common = ["箱号", "目的港/站卸柜日期", "实际送仓时间", "清关完成时间", "进口查验类型"]
     exam_keys = ["进口查验完成日期", "DO发送时间"]
     normal_keys = ["是否进口查验", "进口查验开始日期"]
-    status_key = next((key for key in ALIASES["进口查验跟进状态"] if key in frame), None) if non_us else None
     required = common + ([] if non_us else exam_keys) + normal_keys
     missing = [k for k in required if k not in frame
                or (len(frame) and frame[k].isna().all() and not (non_us and k == "进口查验类型"))]
-    exam = None
-    if non_us:
-        if status_key is None:
-            missing.append("进口查验跟进状态")
-        elif "进口查验类型" in frame:
-            exam = clean(frame["进口查验类型"]).ne("") & clean(frame[status_key]).eq("查验中")
+    exam = clean(frame["进口查验类型"]).ne("") if non_us and "进口查验类型" in frame else None
     if any(k in missing for k in common):
         return (exam, None), missing
     pending = (discharged & clean(frame["箱号"]).ne("") &
