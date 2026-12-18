@@ -972,9 +972,9 @@ elif page == "运营总览":
                 masks, missing_clearance = clearance_masks(z, discharged)
                 metric_masks.extend(zip(("查验待放行", "卸柜待清关"), masks))
             selected_metric_key = f"overview_selected_metric_{module}_{i}"
-            st.markdown("#### 01 · 货柜运营总览")
+            st.markdown("#### 01 · 港后运营总览" if non_us_workbench else "#### 01 · 货柜运营总览")
             st.caption("颜色说明：🔴 超期/紧急风险 · 🟠 预警/待核实 · 🔵 正常运营/今日执行 · 🟢 已完成节点 · 灰色 无待办或无记录")
-            metric_groups = [[0,1,2,9,10], [4,5,6,3,7,8]] if non_us_workbench else [list(range(len(metric_masks)))]
+            metric_order = [0, 1, 2, 9, 10, 4, 5, 6, 3, 7, 8] if non_us_workbench else list(range(len(metric_masks)))
             if missing_clearance:
                 st.warning("部分状态待补数据。请核对台账表头并重新导入：" + "、".join(missing_clearance))
             def render_overview_cards(indices):
@@ -993,8 +993,25 @@ elif page == "运营总览":
                             st.session_state[selected_metric_key] = (
                                 None if st.session_state.get(selected_metric_key) == metric_idx else metric_idx
                             )
-            for indices in metric_groups:
-                render_overview_cards(indices)
+            if non_us_workbench:
+                st.markdown("""
+                <style>
+                .st-key-nonus_metric_row [data-testid="stHorizontalBlock"] {
+                    flex-wrap: nowrap !important;
+                    overflow-x: auto;
+                    gap: 8px !important;
+                    padding-bottom: 4px;
+                }
+                .st-key-nonus_metric_row [data-testid="stHorizontalBlock"] > div {
+                    flex: 1 0 126px !important;
+                    min-width: 126px !important;
+                }
+                </style>
+                """, unsafe_allow_html=True)
+                with st.container(key="nonus_metric_row"):
+                    render_overview_cards(metric_order)
+            else:
+                render_overview_cards(metric_order)
             st.markdown("#### 02 · 我的待办")
             import operations_cockpit
             from datetime import datetime
