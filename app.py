@@ -1023,7 +1023,7 @@ elif page == "运营总览":
                     if selected_metric in (9, 10):
                         from non_us_clearance import clearance_detail
                         if non_us_workbench and selected_metric == 9:
-                            st.caption(f"共 {len(detail_rows)} 条排柜记录，涉及 {detail_rows['箱号'].nunique()} 个不同箱号。统计口径：进口查验类型非空（不限制卸柜、送仓、清关或查验完成状态）。")
+                            st.caption(f"共 {len(detail_rows)} 条排柜记录，涉及 {detail_rows['箱号'].nunique()} 个不同箱号。统计口径：进口查验类型非空，且进口查验跟进状态为「查验中」。")
                         else:
                             st.caption(f"共 {len(detail_rows)} 条排柜记录，涉及 {detail_rows['箱号'].nunique()} 个不同箱号。排除无箱号和已送仓记录。等待天数自卸柜日起算，查验等待天数自查验开始日起算。")
                         st.dataframe(clearance_detail(detail_rows, today, selected_metric == 9, non_us=non_us_workbench), hide_index=True, use_container_width=True, height=340)
