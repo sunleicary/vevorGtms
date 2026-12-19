@@ -158,6 +158,133 @@ def bundle(items):
             z.writestr(d["number"]+"_"+name+".html",printable(d))
     return stream.getvalue()
 
+LANE_VIEW_VERSION = 1
+
+def lanes_for(docs):
+    """Keep source names distinct even when endpoints match."""
+    lanes=defaultdict(lambda:defaultdict(list))
+    for d in docs:
+        for row in d["rows"]:
+            lane=tuple(clean(row.get(k)) for k in ("国家","起始点","目的点","线路名称"))
+            lanes[lane][d["supplier"]].append((d,row))
+    return lanes
+
+def fee_matrix(pairs):
+    fees=list(dict.fromkeys([BASE]+[k for d,r in pairs for k in d["fees"]]))
+    rows=[]
+    for k in fees:
+        line={"费用项目":k}
+        for d,r in pairs:
+            line[d["supplier"]]=("未列项" if k not in d["fees"] else clean(r.get(k)) or "空白")
+        rows.append(line)
+    return rows
+
+def legacy_docs(conn):
+    from contract_rates import _init
+    _init(conn)
+    result=[]
+    for rec in conn.execute("SELECT * FROM gtms_postport_contract_rates WHERE enabled=1 ORDER BY supplier_name,lane_name").fetchall():
+        x=dict(rec)
+        row=dict(zip(KEYS,[x[k] for k in ("supplier_name","bid_share","region","country","lane_name","origin","destination")]))
+        try:
+            row["中标份额"]=share(row["中标份额"])
+        except ValueError:
+            pass
+        extras=json.loads(x["charges_json"])
+        row.update(extras)
+        row.update({BASE:x["base_rate"],"备注":x["remark"],"原表行":"未记录"})
+        result.append(dict(supplier=x["supplier_name"],rows=[row],fees=[BASE]+list(extras),
+            number=x["rate_key"][:12],currency="",start=x["effective_from"],end=x["effective_to"],
+            source=x["source_file"],sheet="原线路报价",created=x["imported_at"]))
+    return result
+
+def lane_view(docs,scope):
+    import streamlit as st
+    import pandas as pd
+    lanes=lanes_for(docs)
+    if not lanes:
+        st.info("暂无线路。可上传中标表预览，或在供应商合同中生成草案。")
+        return
+    key="price_"+scope
+    a,b,c=st.columns([1,2,1])
+    origin=a.selectbox("起始点",["全部"]+sorted({k[1] for k in lanes}),key=key+"_origin")
+    search=b.text_input("线路或目的仓",placeholder="输入仓名、邮编或线路关键词",key=key+"_search").strip().casefold()
+    include=c.checkbox("包含备选供应商",value=True,key=key+"_backup")
+    matches=[k for k in lanes if (origin=="全部" or k[1]==origin) and search in " ".join(k).casefold()]
+    if not matches:
+        st.info("没有匹配线路，请调整起始点或关键词。")
+        return
+    lane=st.selectbox(f"选择线路（{len(matches)} 条）",sorted(matches),
+        format_func=lambda k:f"{k[3]}  ·  {len(lanes[k])} 家",key=key+"_lane")
+    st.caption(f"{lane[0]}　{lane[1]} → {lane[2]}")
+    siblings=[k[3] for k in lanes if k!=lane and k[:3]==lane[:3]]
+    if siblings:
+        st.warning("相同起止点另有不同线路名称，请核对原表及备注。另列线路为 "+"、".join(siblings))
+    group=lanes[lane]
+    chosen=[]
+    if any(len(v)>1 for v in group.values()):
+        st.caption("同一供应商存在多份报价。默认展示该线路最近保存的版本，可逐家切换，日期不代表已启用。")
+    for vendor,versions in sorted(group.items()):
+        idx=0
+        if len(versions)>1:
+            suffix=hashlib.sha256(repr((lane,vendor)).encode()).hexdigest()[:16]
+            def label(i):
+                d,r=versions[i]
+                return f'{d.get("created","")[:10]} 保存 / {period(d)} / {d["number"]} / 行 {r["原表行"]}'
+            idx=st.selectbox(vendor+" 合同版本",list(range(len(versions))),format_func=label,key=key+suffix)
+        d,r=versions[idx]
+        if include or r.get("中标份额")!="备选":
+            chosen.append((d,r))
+    if not chosen:
+        st.info("该线路仅有备选报价，请勾选「包含备选供应商」。")
+        return
+    chosen.sort(key=lambda p:p[1]["中标份额"]=="备选")
+    matrix=fee_matrix(chosen)
+    st.subheader("供应商报价对比")
+    if len({d["currency"] for d,r in chosen})>1 or any(not d["currency"] for d,r in chosen):
+        st.caption("币种未确认或不一致，请按合同核实。以下展示原始报价，未做汇率换算。")
+    info=[{"供应商":d["supplier"],"中标份额":r["中标份额"],BASE:clean(r[BASE]) or "空白",
+           "币种":d["currency"] or "待确认","有效期":period(d),"报价编号":d["number"],
+           "来源":d["source"],"原表行":str(r["原表行"])} for d,r in chosen]
+    st.dataframe(pd.DataFrame(info),hide_index=True,use_container_width=True)
+    st.caption(f"{len(chosen)} 家供应商，{len(matrix)} 项费用。0 表示零报价，横线、空白和未列项均不折算为零。附加费按适用条件核对。")
+    st.markdown(comparison_table(chosen,matrix),unsafe_allow_html=True)
+    for d,r in chosen:
+        if r.get("备注"):
+            with st.expander(d["supplier"]+" 报价备注",expanded=True):
+                st.text(r["备注"])
+    st.download_button("下载该线路比价表（可打印）",lane_html(lane,chosen).encode("utf-8"),
+                       "lane-compare.html","text/html",key=key+"_download")
+
+def comparison_table(pairs,matrix):
+    e=lambda x:escape(str(x))
+    html=['<div style="max-height:560px;overflow:auto;border:1px solid #d7e1eb;border-radius:12px;background:white;color:#163151"><table style="width:100%;border-collapse:separate;border-spacing:0;font-size:14px"><thead><tr>']
+    for title in ["费用项目"]+[d["supplier"] for d,r in pairs]:
+        html.append('<th style="position:sticky;top:0;z-index:2;background:#193956;color:white;min-width:155px;padding:12px;text-align:left;overflow-wrap:anywhere">'+e(title)+'</th>')
+    html.append('</tr></thead><tbody>')
+    for i,row in enumerate(matrix):
+        bg="#d9f2ec" if not i else ("#f2f6fa" if i%2 else "#fff")
+        html.append('<tr>')
+        for j,v in enumerate([row["费用项目"]]+[row[d["supplier"]] for d,r in pairs]):
+            style="position:sticky;left:0;" if j==0 else ""
+            html.append(f'<td style="{style}background:{bg};padding:9px 12px;text-align:{"right" if j else "left"};font-weight:{650 if i==0 or j==0 else 400}">{e(v)}</td>')
+        html.append('</tr>')
+    return ''.join(html)+'</tbody></table></div>'
+
+def lane_html(lane,pairs):
+    e=lambda x:escape(str(x))
+    h=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>线路报价对比</title><style>body{font:15px/1.6 system-ui;color:#193956;margin:3%}p{white-space:pre-wrap}@media print{div{max-height:none!important;overflow:visible!important}td,th{position:static!important;min-width:0!important;padding:4px!important;font-size:11px}th{color:#193956!important}tr{break-inside:avoid}@page{size:A4 landscape}}</style><body>',
+       '<h1>'+e(lane[3])+'</h1><p>'+e(lane[0])+'　'+e(lane[1])+' → '+e(lane[2])+'</p>']
+    for d,r in pairs:
+        h.append('<p><strong>'+e(d["supplier"])+'</strong>　'+e(r["中标份额"])+'　'+e(d["currency"] or "币种待确认")+'　有效期 '+e(period(d))+'　'+e(d["number"])+'　'+e(d["source"])+' 第 '+e(r["原表行"])+' 行</p>')
+    h.append('<p>仅供核价。横线、空白和未列项不作零报价处理。</p>')
+    h.append(comparison_table(pairs,fee_matrix(pairs)).replace("max-height:560px","max-height:none"))
+    for d,r in pairs:
+        if r.get("备注"):
+            h.append('<p><strong>'+e(d["supplier"])+'</strong><br>'+e(r["备注"])+'</p>')
+    return ''.join(h)+'</body></html>'
+
+
 def show_billing(user,db):
     import streamlit as st
     import pandas as pd
@@ -165,13 +292,41 @@ def show_billing(user,db):
     from db_backend import connect
     from contract_rates import show_contract_rates
     st.title("供应商计费合同管理")
-    view=st.radio("管理内容",["供应商合同","原线路报价维护"],horizontal=True,label_visibility="collapsed",key="billing_section")
+    view=st.radio("管理内容",["按线路比价","供应商合同","原线路报价维护"],horizontal=True,label_visibility="collapsed",key="billing_section")
     if view=="原线路报价维护":
         show_contract_rates(user,db)
         return
     with connect(db) as conn:
         init(conn)
         stored=[dict(r) for r in conn.execute("SELECT * FROM gtms_supplier_billing_drafts ORDER BY created_utc DESC, supplier").fetchall()]
+    if view=="按线路比价":
+        options=["已保存的合同草案","原线路报价（已启用）"]
+        if is_admin(user):
+            options.append("中标表预览")
+        source=st.radio("报价来源",options,index=0 if stored or len(options)==2 else 2,horizontal=True,key="bc_source")
+        if source==options[0]:
+            docs=[dict(json.loads(r["content_json"]),created=r["created_utc"]) for r in stored]
+            lane_view(docs,"saved")
+        elif source==options[1]:
+            with connect(db) as conn:
+                docs=legacy_docs(conn)
+            lane_view(docs,"legacy")
+        elif is_admin(user):
+            upload=st.file_uploader("上传中标汇总表，直接按线路预览报价",type=["xlsx"],key="bc_preview")
+            if upload:
+                try:
+                    groups=parse(upload.getvalue())
+                except Exception as exc:
+                    st.error(str(exc) if isinstance(exc,ValueError) else "无法读取中标表，请检查文件格式。")
+                    return
+                docs=[draft(g,upload.name) for g in groups]
+                if st.button("保存本批供应商合同草案",key="bc_save_preview"):
+                    with connect(db) as conn:
+                        created=save(conn,docs,user.get("username",""))
+                    st.success(f"已新增 {created} 份草案，跳过 {len(docs)-created} 份相同草案。请切换到已保存的合同草案查看。")
+                st.caption("从预览保存时，币种和有效期待确认。如需指定，请在供应商合同中生成。")
+                lane_view(docs,"preview")
+        return
     if is_admin(user):
         with st.expander("从中标结果生成计费合同",expanded=not stored):
             upload=st.file_uploader("上传美国港后拖车中标结果（单工作表）",type=["xlsx"],key="billing_upload")
