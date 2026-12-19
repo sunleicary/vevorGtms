@@ -35,7 +35,6 @@ from warehouses import show_warehouses
 from drayage_master import show_drayage_master
 import postport_do_assignment
 import monthly_capacity
-from contract_rates import show_contract_rates
 # Keep navigation independent of hot-reloaded arrival module attributes.
 import arrival_workbench
 COUNTRY_LABELS = {"US":"美国","CA":"加拿大","AU":"澳洲","MX":"墨西哥","EU":"欧洲与英国"}
@@ -180,6 +179,7 @@ with st.sidebar:
     visible_domains = [domain for domain in navigation if any(item in allowed_modules for item in navigation[domain])]
     # Tree navigation: expand/collapse first-level groups and click child pages.
     short_labels = {
+        "拖车行合同管理": "供应商计费合同管理",
         "港后LFD智能预警管理": "智能LFD预警-美国",
         "港后LFD智能预警管理-非美国": "智能LFD预警-非美国",
         "港口与铁路到站动态监控中心-美国": "到港 / 到站监控 · 美国",
@@ -418,7 +418,7 @@ def show_help_center(user, allowed_modules):
         ("美国港后供应商计划与执行管理", "美国港后供应商计划与执行管理", "维护或导入年度区域分配计划及产能，选择月份区间比较计划占比、实际占比和差额；各区域计划占比合计应为100%。"),
         ("港后供应商绩效管理", "港后供应商绩效管理", "选择统计周期及供应商，查看提柜及时率、送仓准时率、送仓时效、提空及时率和还柜及时率；核对有效样本与无责剔除口径。"),
         ("端到端国际物流时效分析", "端到端国际物流时效分析", "查看区域、月度及季度时效，区分全程含/不含还空、港后送仓及还空时效，避免混用口径。"),
-        ("商务与费用结算", "fees", "合同管理按页面维护线路及报价；异常费用审核为辅助判断，必须人工核对合同、事件及凭证，不会自动审批。全球运输方式单据分析按ETA统计六类运输方式及缺失记录；账期结算仍为规划功能。"),
+        ("商务与费用结算", "fees", "供应商计费合同管理支持从中标汇总表生成分供应商草案，并保留原线路报价维护入口；异常费用审核为辅助判断，必须人工核对合同、事件及凭证，不会自动审批。全球运输方式单据分析按ETA统计六类运输方式及缺失记录；账期结算仍为规划功能。"),
         ("港后供应商门户", "supplier", "供应商门户提供DO确认、可提状态、预约、运输、POD、还空及异常等菜单框架。当前门户业务接口及供应商数据隔离尚未启用，不应将占位页面视为可提交业务。"),
         ("海外仓门户", "warehouse", "海外仓门户提供接收产能、预约、电子签收、夜间甩柜及异常交付等菜单框架。当前门户业务功能及仓库数据隔离尚未启用。"),
         ("基础主数据管理", "master", "按授权维护国家与区域、港口码头、船司、清关行、海外仓及拖车行。先核对已有记录及别名，避免重复创建。"),
@@ -501,7 +501,8 @@ if page == "角色管理":
     st.stop()
 
 if page == "拖车行合同管理":
-    show_contract_rates(user, DB)
+    from supplier_billing import show_billing
+    show_billing(user, DB)
     st.stop()
 
 if page in planned_modules:
