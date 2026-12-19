@@ -158,7 +158,7 @@ def bundle(items):
             z.writestr(d["number"]+"_"+name+".html",printable(d))
     return stream.getvalue()
 
-LANE_VIEW_VERSION = 1
+LANE_VIEW_VERSION = 2
 
 def lanes_for(docs):
     """Keep source names distinct even when endpoints match."""
@@ -285,6 +285,107 @@ def lane_html(lane,pairs):
     return ''.join(h)+'</body></html>'
 
 
+PRICE_STYLE = """<style>
+.vp-sheet{background:white;color:#142e43;padding:clamp(12px,2vw,32px);border:1px solid #dbe3ea;border-top:5px solid #153752;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+.vp-sheet .vp-top{display:flex;justify-content:space-between;flex-wrap:wrap;color:#536b80;gap:8px;font-size:13px}
+.vp-sheet .vp-name{font-size:clamp(18px,2vw,26px);font-weight:700;margin:14px 0}
+.vp-sheet .vp-meta{display:flex;flex-wrap:wrap;gap:10px 28px;background:#eef4f7;padding:13px}
+.vp-sheet .vp-head{font-size:17px;font-weight:700;margin:24px 0 8px}
+.vp-sheet .vp-scroll{overflow:auto;max-height:560px}
+.vp-sheet table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.vp-sheet th,.vp-sheet td{padding:9px 11px;border:0;border-bottom:1px solid #dce5eb;min-width:76px;text-align:right}
+.vp-sheet th{position:sticky;top:0;z-index:2;background:#183c58;color:white;font-weight:600}
+.vp-sheet td{background:white;color:#142e43}
+.vp-sheet tr:nth-child(even) td{background:#f5f8fb}
+.vp-sheet tr:hover td{background:#e3f1f1}
+.vp-sheet tr>:first-child{position:sticky;left:0;text-align:left;min-width:210px;z-index:1}
+.vp-sheet th:first-child{z-index:3}
+.vp-sheet tr>td.vp-base{background:#e4f5f1;color:#106658;font-weight:700}
+.vp-sheet .vp-muted{font-size:12px;color:#526b7c;margin:10px 0}
+.vp-sheet .vp-note{white-space:pre-wrap;border-left:3px solid #cc9250;padding:8px 14px;background:#fff9ef;margin:8px 0}
+@media print{.vp-sheet{border:0;padding:0}.vp-sheet .vp-scroll{overflow:visible;max-height:none}
+.vp-sheet .vp-group{break-before:page}.vp-sheet tr{break-inside:avoid}
+.vp-sheet tr>*:first-child{min-width:0;width:26%;position:static}
+.vp-sheet th,.vp-sheet td{min-width:0;font-size:11px;position:static;color:#142e43;padding:5px}
+.vp-sheet th{border-top:2px solid #183c58}.vp-sheet table{table-layout:fixed}
+.vp-tools{display:none}@page{size:A4 landscape;margin:12mm}}
+</style>"""
+
+def price_sheet(doc,scope="saved"):
+    e=lambda val:escape(clean(val))
+    rows=doc["rows"]
+    status={"saved":"合同草案 · 未启用","preview":"中标表预览 · 未启用","legacy":"原线路报价 · 已启用"}[scope]
+    validity=(doc["start"] or "待确认")+" 至 "+(doc["end"] or "待确认") if doc["start"] or doc["end"] else "待确认"
+    parts=['<article class="vp-sheet">',
+           f'<div class="vp-top"><strong>港后拖车服务　/　合同价格表</strong><span>{status}　{e(doc["number"])}</span></div>',
+           f'<div class="vp-name">{e(doc["supplier"])}</div>',
+           f'<div class="vp-meta"><span>有效期　{e(validity)}</span><span>币种　{e(doc["currency"] or "待确认")}</span><span>线路报价　{len(rows)} 条</span><span>其中备选　{sum(r["中标份额"]=="备选" for r in rows)} 条</span></div>',
+           f'<div class="vp-muted">来源　{e(doc["source"])}　{e(doc["sheet"])}</div>',
+           '<div class="vp-head">线路与基础运价</div>']
+    def table(keys):
+        parts.append('<div class="vp-scroll"><table><thead><tr>'+''.join('<th>'+e(k)+'</th>' for k in keys)+'</tr></thead><tbody>')
+        for row in rows:
+            parts.append('<tr>')
+            for k in keys:
+                value=e(row[k]) if k in row else "未列项"
+                attr=' class="vp-base"' if k==BASE else ''
+                parts.append('<td'+attr+'>'+(value or "空白")+'</td>')
+            parts.append('</tr>')
+        parts.append('</tbody></table></div>')
+    table(["线路名称","原表行","国家","大区","起始点","目的点","中标份额",BASE])
+    parts.append('<div class="vp-muted">0 为零报价。横线、空白及未列项均不按零元计费。附加费依合同条件核对，未计入基础运价。</div>')
+    extras=[k for k in doc["fees"] if k!=BASE]
+    for i in range(0,len(extras),7):
+        block=extras[i:i+7]
+        parts.append(f'<section class="vp-group"><div class="vp-head">附加费明细　{i+1}–{i+len(block)} / {len(extras)}</div><div class="vp-muted">{e(doc["supplier"])}　{e(doc["number"])}　{e(doc["currency"] or "币种待确认")}</div>')
+        table(["线路名称","原表行"]+block)
+        parts.append('</section>')
+    notes=defaultdict(list)
+    for r in rows:
+        if r.get("备注"):
+            notes[r["备注"]].append(str(r["原表行"]))
+    if notes:
+        parts.append('<div class="vp-head">原表计费备注</div>')
+        for note,ids in notes.items():
+            parts.append('<div class="vp-note"><strong>原表行　'+e("、".join(ids))+'</strong><br>'+e(note)+'</div>')
+    return ''.join(parts)+'</article>'
+
+def price_page(doc,scope):
+    return ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>合同价格表</title>'
+            +PRICE_STYLE+'<body>'+price_sheet(doc,scope)+'</body></html>')
+
+def price_view(docs,scope):
+    import streamlit as st
+    if not docs:
+        st.info("该来源没有价格记录。请选择其他来源，或请管理员上传中标表。")
+        return
+    prefix="price_catalog_"+scope
+    a,b=st.columns([2,3])
+    supplier=a.selectbox("供应商",sorted({d["supplier"] for d in docs}),key=prefix+"_supplier")
+    versions=[d for d in docs if d["supplier"]==supplier]
+    def label(i):
+        d=versions[i]
+        name=d["rows"][0]["线路名称"] if scope=="legacy" else d.get("created","")[:10]
+        return f'{name}　{period(d)}　{d["number"]}'
+    selected=b.selectbox("线路报价" if scope=="legacy" else "合同版本",list(range(len(versions))),format_func=label,key=prefix+"_version_"+supplier)
+    doc=versions[selected]
+    origins=sorted({r["起始点"] for r in doc["rows"]})
+    a,b=st.columns([1,2])
+    origin=a.selectbox("起始点",["全部"]+origins,key=prefix+"_origin_"+doc["number"])
+    keyword=b.text_input("筛选线路或目的仓",key=prefix+"_query_"+doc["number"]).strip().casefold()
+    rows=[r for r in doc["rows"] if (origin=="全部" or r["起始点"]==origin)
+          and keyword in (r["线路名称"]+" "+r["目的点"]).casefold()]
+    if not rows:
+        st.info("没有匹配的线路，请调整筛选条件。")
+        return
+    selected_doc=dict(doc,rows=rows)
+    if len(rows)!=len(doc["rows"]):
+        st.caption(f'当前显示 {len(rows)} / {len(doc["rows"])} 条报价，下载内容与筛选结果一致。')
+    st.download_button("下载当前价格表（浏览器打印）",price_page(selected_doc,scope).encode("utf-8"),
+                       "prices-"+doc["number"]+".html","text/html",key=prefix+"_print")
+    st.html(PRICE_STYLE+price_sheet(selected_doc,scope))
+
+
 def show_billing(user,db):
     import streamlit as st
     import pandas as pd
@@ -292,25 +393,26 @@ def show_billing(user,db):
     from db_backend import connect
     from contract_rates import show_contract_rates
     st.title("供应商计费合同管理")
-    view=st.radio("管理内容",["按线路比价","供应商合同","原线路报价维护"],horizontal=True,label_visibility="collapsed",key="billing_section")
+    view=st.radio("管理内容",["按线路比价","合同价格表","供应商合同","原线路报价维护"],horizontal=True,label_visibility="collapsed",key="billing_section")
     if view=="原线路报价维护":
         show_contract_rates(user,db)
         return
     with connect(db) as conn:
         init(conn)
         stored=[dict(r) for r in conn.execute("SELECT * FROM gtms_supplier_billing_drafts ORDER BY created_utc DESC, supplier").fetchall()]
-    if view=="按线路比价":
+    if view in ("按线路比价","合同价格表"):
+        display_quotes=price_view if view=="合同价格表" else lane_view
         options=["已保存的合同草案","原线路报价（已启用）"]
         if is_admin(user):
             options.append("中标表预览")
         source=st.radio("报价来源",options,index=0 if stored or len(options)==2 else 2,horizontal=True,key="bc_source")
         if source==options[0]:
             docs=[dict(json.loads(r["content_json"]),created=r["created_utc"]) for r in stored]
-            lane_view(docs,"saved")
+            display_quotes(docs,"saved")
         elif source==options[1]:
             with connect(db) as conn:
                 docs=legacy_docs(conn)
-            lane_view(docs,"legacy")
+            display_quotes(docs,"legacy")
         elif is_admin(user):
             upload=st.file_uploader("上传中标汇总表，直接按线路预览报价",type=["xlsx"],key="bc_preview")
             if upload:
@@ -325,7 +427,7 @@ def show_billing(user,db):
                         created=save(conn,docs,user.get("username",""))
                     st.success(f"已新增 {created} 份草案，跳过 {len(docs)-created} 份相同草案。请切换到已保存的合同草案查看。")
                 st.caption("从预览保存时，币种和有效期待确认。如需指定，请在供应商合同中生成。")
-                lane_view(docs,"preview")
+                display_quotes(docs,"preview")
         return
     if is_admin(user):
         with st.expander("从中标结果生成计费合同",expanded=not stored):

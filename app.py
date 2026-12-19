@@ -502,7 +502,7 @@ if page == "角色管理":
 
 if page == "拖车行合同管理":
     import supplier_billing
-    if getattr(supplier_billing, "LANE_VIEW_VERSION", None) != 1:
+    if getattr(supplier_billing, "LANE_VIEW_VERSION", None) != 2:
         reload(supplier_billing)
     supplier_billing.show_billing(user, DB)
     st.stop()
