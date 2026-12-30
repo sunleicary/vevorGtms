@@ -10,7 +10,7 @@ ROOT = 'https://github.com/sunleicary/vevorGtms/actions/'
 # name, script, timezone, default first hour, minute, supported intervals
 JOBS = {
     'port-morning': ('美国港区周转及 PNCT 公告','port_morning.py',ET,10,0,(24,)),
-    'pnct-turns': ('PNCT 卡车周转','pnct_turns.py',UTC,5,0,(72,)),
+    'pnct-turns': ('PNCT 卡车周转','pnct_turns.py',UTC,5,0,(216,)),
     'hou-sync': ('休斯顿综合运营','hou_ops.py',UTC,0,7,(4,8,12,24)),
     'hou-yard': ('休斯顿海柜释放','hou_yard.py',UTC,0,0,(8,24)),
     'sav-yard': ('萨凡纳海柜释放检查','savannah_release_monitor.py',UTC,0,17,(1,2,4,8,12,24)),

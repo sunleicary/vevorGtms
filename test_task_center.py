@@ -12,12 +12,20 @@ class TaskTests(unittest.TestCase):
                 self.assertFalse(eligible(key,'schedule',times[0],False,hours))
                 self.assertTrue(eligible(key,'workflow_dispatch',times[0],False,hours))
 
+    def test_pnct_every_nine_days(self):
+        key = 'pnct-turns'
+        start = datetime(2026, 12, 27, 5, tzinfo=UTC)
+        self.assertEqual(JOBS[key][-1], (216,))
+        days = [d for d in range(28)
+                if eligible(key, 'schedule', start + timedelta(days=d), True, 216)]
+        self.assertEqual(days, [0, 9, 18, 27])
+
     def test_clocks(self):
         for month,expected in [(1,3),(7,4)]:
             t=datetime(2026,month,10,0,30,tzinfo=ET)
             self.assertEqual(slot('hou-yard',t,8,True).hour,expected)
             self.assertEqual(slot('port-morning',t,24,True).hour,10)
-            self.assertEqual(slot('pnct-turns',t,4,True).hour,4)
+            self.assertEqual(slot('pnct-turns',t,216,True).hour,0 if month == 1 else 1)
         self.assertEqual(slot('sav-yard',datetime(2026,1,1,23,30,tzinfo=ET),1,True).day,2)
 
     def test_outcomes(self):
